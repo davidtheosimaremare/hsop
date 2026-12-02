@@ -110,7 +110,7 @@ export async function getCustomerPricingData(): Promise<CustomerPricingData> {
         ]);
 
         const rawRole = session?.user?.role;
-        const effectiveRole = (rawRole === 'ADMIN' || session?.user?.email === 'admin@hokiindo.co.id') ? 'SALES' : rawRole;
+        const effectiveRole = (rawRole === 'ADMIN' || rawRole === 'SUPER_ADMIN' || session?.user?.email === 'admin@hokiindo.co.id') ? 'SALES' : rawRole;
 
         return {
             customer,

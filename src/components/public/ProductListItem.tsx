@@ -7,6 +7,7 @@ import Image from "next/image";
 import { useCart } from "@/lib/useCart";
 import { getProductSlug } from "@/lib/utils";
 import { usePricing } from "@/lib/PricingContext";
+import PromoBadge from "@/components/public/PromoBadge";
 
 interface Product {
     id: number;
@@ -58,58 +59,61 @@ export default function ProductListItem({ product }: ProductListItemProps) {
     };
 
     return (
-        <div className="group bg-white rounded-xl border border-gray-200 overflow-hidden hover:shadow-md transition-shadow">
-            <div className="flex items-center gap-4 p-3">
-                {/* Product Image */}
-                <Link prefetch={false}  href={`/produk/${getProductSlug(product as any)}`} className="flex-shrink-0">
-                    <div className="w-20 h-20 bg-white rounded-lg relative overflow-hidden border border-gray-100 p-1">
-                        {product.image ? (
-                            <Image
-                                src={product.image}
-                                alt={product.name}
-                                fill
-                                className="object-contain p-1"
-                                sizes="80px"
-                            />
-                        ) : (
-                            <div className="absolute inset-0 flex items-center justify-center bg-gray-50">
-                                <span className="text-gray-400 text-[10px]">No Image</span>
-                            </div>
-                        )}
-                    </div>
-                </Link>
-
-                {/* Product Info */}
-                <div className="flex-1 min-w-0">
-                    <Link prefetch={false}  href={`/produk/${getProductSlug(product as any)}`} className="block">
-                        <h3 className="text-sm font-medium text-gray-900 line-clamp-1 group-hover:text-red-600 transition-colors" title={product.name}>
-                            {product.name}
-                        </h3>
+        <div className={`group bg-white rounded-xl border ${!priceInfo.isHidden && priceInfo.isProductDiscount ? 'border-red-200/90' : 'border-gray-200'} overflow-hidden hover:shadow-md transition-shadow`}>
+            <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4 p-3">
+                <div className="flex items-center gap-3 sm:gap-4 flex-1 min-w-0">
+                    {/* Product Image */}
+                    <Link prefetch={false}  href={`/produk/${getProductSlug(product as any)}`} className="flex-shrink-0">
+                        <div className="w-20 h-20 bg-white rounded-lg relative overflow-hidden border border-gray-100 p-1">
+                            {product.image ? (
+                                <Image
+                                    src={product.image}
+                                    alt={product.name}
+                                    fill
+                                    className="object-contain p-1"
+                                    sizes="80px"
+                                />
+                            ) : (
+                                <div className="absolute inset-0 flex items-center justify-center bg-gray-50">
+                                    <span className="text-gray-400 text-[10px]">No Image</span>
+                                </div>
+                            )}
+                        </div>
                     </Link>
-                    <p className="text-xs text-gray-400 mt-0.5">SKU: {product.sku}</p>
 
-                    {/* Stock Badge */}
-                    <div className="mt-1 flex items-center gap-1.5 flex-wrap">
-                        {product.availableToSell > 0 ? (
-                            <span className="text-[10px] px-2 py-0.5 rounded-full bg-green-50 text-green-600 border border-green-200">
-                                Stock: {product.availableToSell} Unit
-                            </span>
-                        ) : (
-                            <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
-                                Indent
-                            </span>
-                        )}
-                        {!priceInfo.isHidden && priceInfo.isProductDiscount && (
-                            <span className="text-[10px] px-2 py-0.5 rounded-full bg-red-600 text-white font-bold">
-                                {priceInfo.productDiscountLabel || "Promo"}
-                                {priceInfo.savingsPercent && priceInfo.savingsPercent > 0 ? ` -${priceInfo.savingsPercent}%` : ""}
-                            </span>
-                        )}
+                    {/* Product Info */}
+                    <div className="flex-1 min-w-0">
+                        <Link prefetch={false}  href={`/produk/${getProductSlug(product as any)}`} className="block">
+                            <h3 className="text-sm font-medium text-gray-900 line-clamp-1 group-hover:text-red-600 transition-colors" title={product.name}>
+                                {product.name}
+                            </h3>
+                        </Link>
+                        <p className="text-xs text-gray-400 mt-0.5">SKU: {product.sku}</p>
+
+                        {/* Stock & Promo Badges */}
+                        <div className="mt-1 flex items-center gap-1.5 flex-wrap">
+                            {product.availableToSell > 0 ? (
+                                <span className="text-[10px] px-2 py-0.5 rounded-full bg-green-50 text-green-600 border border-green-200">
+                                    Stock: {product.availableToSell} Unit
+                                </span>
+                            ) : (
+                                <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+                                    Indent
+                                </span>
+                            )}
+                            {!priceInfo.isHidden && priceInfo.isProductDiscount && (
+                                <PromoBadge
+                                    label={priceInfo.productDiscountLabel}
+                                    savingsPercent={priceInfo.savingsPercent}
+                                    size="xs"
+                                />
+                            )}
+                        </div>
                     </div>
                 </div>
 
                 {/* Price & Action */}
-                <div className="flex-shrink-0 flex items-center gap-3 w-full sm:w-auto mt-3 sm:mt-0">
+                <div className="flex-shrink-0 flex items-center gap-3 w-full sm:w-auto pt-2 sm:pt-0 border-t sm:border-t-0 border-gray-100">
                     {priceInfo.isHidden ? (
                         <a
                             href={`https://wa.me/${priceInfo.contactPhone?.replace(/[^0-9]/g, '')}?text=Halo,%20saya%20tertarik%20dengan%20produk%20${encodeURIComponent(product.name)}%20(SKU:%20${product.sku})`}
@@ -130,16 +134,23 @@ export default function ProductListItem({ product }: ProductListItemProps) {
                                 {priceInfo.hasDiscount ? (
                                     <>
                                         {(priceInfo.isCustomerDiscount || priceInfo.isProductDiscount) && priceInfo.originalPriceWithPPN > priceInfo.discountedPriceWithPPN && (
-                                            <p className="text-[10px] text-gray-400 line-through">
-                                                Rp {formatPrice(priceInfo.originalPriceWithPPN)}
-                                            </p>
+                                            <div className="flex items-center justify-end gap-1.5">
+                                                {priceInfo.savingsPercent && priceInfo.savingsPercent > 0 ? (
+                                                    <span className="text-[9px] font-extrabold px-1 py-0.5 rounded bg-red-50 text-red-600 leading-none">
+                                                        -{priceInfo.savingsPercent}%
+                                                    </span>
+                                                ) : null}
+                                                <p className="text-xs text-slate-400 line-through font-medium">
+                                                    Rp {formatPrice(priceInfo.originalPriceWithPPN)}
+                                                </p>
+                                            </div>
                                         )}
-                                        <p className="text-sm font-bold text-red-600">
+                                        <p className="text-sm sm:text-base font-black text-red-600">
                                             Rp {formatPrice(priceInfo.discountedPriceWithPPN)}
                                         </p>
                                     </>
                                 ) : (
-                                    <p className="text-sm font-bold text-red-600">
+                                    <p className="text-sm sm:text-base font-black text-red-600">
                                         Rp {formatPrice(priceInfo.originalPriceWithPPN)}
                                     </p>
                                 )}

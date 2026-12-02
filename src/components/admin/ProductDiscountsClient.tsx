@@ -420,7 +420,7 @@ export default function ProductDiscountsClient({ initialItems }: ProductDiscount
                 errs.discountValue = "Setiap persentase harus di antara 0,1% hingga 99,9%.";
             }
         } else {
-            const num = parseFloat(nominalInput.replace(/[^0-9.]/g, ""));
+            const num = parseFloat(nominalInput.replace(/[^0-9]/g, ""));
             if (!nominalInput.trim() || isNaN(num) || num <= 0) {
                 errs.discountValue =
                     discountType === "FIXED_AMOUNT"
@@ -454,7 +454,7 @@ export default function ProductDiscountsClient({ initialItems }: ProductDiscount
         const numericVal =
             discountType === "PERCENTAGE"
                 ? computeCombinedDiscountPercent(percentageInput)
-                : parseFloat(nominalInput.replace(/[^0-9.]/g, "")) || 0;
+                : parseFloat(nominalInput.replace(/[^0-9]/g, "")) || 0;
 
         const previewRule: ProductDiscountRule = {
             id: "preview",
@@ -513,7 +513,7 @@ export default function ProductDiscountsClient({ initialItems }: ProductDiscount
         const numericVal =
             discountType === "PERCENTAGE"
                 ? computeCombinedDiscountPercent(percentageInput)
-                : Math.round(parseFloat(nominalInput.replace(/[^0-9.]/g, "")) || 0);
+                : Math.round(parseFloat(nominalInput.replace(/[^0-9]/g, "")) || 0);
 
         const res = await saveProductDiscountRules({
             id: editingRule?.id,

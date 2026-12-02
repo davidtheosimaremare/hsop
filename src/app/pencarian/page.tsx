@@ -9,6 +9,7 @@ import ProductGrid from "@/components/public/ProductGrid";
 import { getCustomerPricingData } from "@/app/actions/customer-pricing";
 import { PricingProvider } from "@/lib/PricingContext";
 import { Metadata } from "next";
+import { Zap } from "lucide-react";
 
 export const dynamic = "force-dynamic"; // Ensure fresh data on search
 
@@ -25,12 +26,14 @@ export async function generateMetadata({
     const ampere = resolvedParams.ampere as string;
     const breakingCapacity = resolvedParams.breakingCapacity as string;
     const stockStatus = resolvedParams.stockStatus as string;
+    const promo = resolvedParams.promo as string;
+    const promoTag = resolvedParams.promoTag as string;
     const page = resolvedParams.page as string;
     
     // 1. Build Canonical URL with ALL active parameters
     let canonical = 'https://shop.hokiindo.co.id/pencarian';
     const params = new URLSearchParams();
-    const keys = ["category", "brand", "q", "pole", "ampere", "breakingCapacity", "stockStatus", "page"];
+    const keys = ["category", "brand", "q", "pole", "ampere", "breakingCapacity", "stockStatus", "promo", "promoTag", "page"];
     keys.forEach(key => {
         const val = resolvedParams[key];
         if (val) {
@@ -70,6 +73,11 @@ export async function generateMetadata({
     }
     if (stockStatus && stockStatus !== "all") {
         titleParts.push(stockStatus === "ready" ? "Ready Stock" : "Indent");
+    }
+    if (promoTag) {
+        titleParts.push(`Promo ${promoTag}`);
+    } else if (promo === "true") {
+        titleParts.push("Flash Sale & Promo");
     }
     if (page && page !== "1") {
         titleParts.push(`Halaman ${page}`);
@@ -196,6 +204,8 @@ export default async function SearchPage({
     const pole = resolvedParams.pole as string;
     const ampere = resolvedParams.ampere as string;
     const breakingCapacity = resolvedParams.breakingCapacity as string;
+    const isPromoOnly = resolvedParams.promo === "true";
+    const promoTag = resolvedParams.promoTag as string;
 
     const [categories, brands, { products, pagination }, pricingData, specFilters, hidePriceRules] = await Promise.all([
         getCategoriesTree(),
@@ -211,9 +221,11 @@ export default async function SearchPage({
             pole,
             ampere,
             breakingCapacity,
+            promoOnly: isPromoOnly,
+            promoTag,
         }),
         getCustomerPricingData(),
-        getProductSpecFilters({ query, category, brand }),
+        getProductSpecFilters({ query, category, brand, promoOnly: isPromoOnly, promoTag }),
         getSiteSetting("hide_price_rules")
     ]);
 
@@ -251,6 +263,8 @@ export default async function SearchPage({
 
     // Build active filters for summary bar
     const activeFilters = [
+        isPromoOnly && { key: "promo", label: "Flash Sale & Promo" },
+        promoTag && { key: "promoTag", label: `Tag Promo: ${promoTag}` },
         resolvedParams.brand && { key: "brand", label: `Brand: ${resolvedParams.brand}` },
         resolvedParams.category && { key: "category", label: `Kategori: ${categoryDisplayName}` },
         resolvedParams.pole && { key: "pole", label: `Kutub: ${resolvedParams.pole}` },
@@ -265,7 +279,11 @@ export default async function SearchPage({
     const createRemoveFilterUrl = (keyToRemove: string) => {
         const params = new URLSearchParams();
         Object.entries(resolvedParams).forEach(([key, value]) => {
-            if (value && key !== keyToRemove && key !== "page") {
+            const shouldDrop =
+                key === keyToRemove ||
+                key === "page" ||
+                (keyToRemove === "promo" && key === "promoTag");
+            if (value && !shouldDrop) {
                 if (Array.isArray(value)) {
                     value.forEach(v => params.append(key, v));
                 } else {
@@ -327,6 +345,16 @@ export default async function SearchPage({
                                         <span className="flex flex-wrap items-center gap-x-2">
                                             Hasil Pencarian <span className="text-red-600 font-black">"{originalQuery}"</span>
                                         </span>
+                                    ) : promoTag ? (
+                                        <span className="inline-flex items-center gap-2">
+                                            <Zap className="w-5 h-5 fill-orange-500 text-red-600" />
+                                            <span>Promo: <span className="text-red-600 font-black">{promoTag}</span></span>
+                                        </span>
+                                    ) : isPromoOnly ? (
+                                        <span className="inline-flex items-center gap-2">
+                                            <Zap className="w-5 h-5 fill-orange-500 text-red-600" />
+                                            <span>Produk <span className="text-red-600 font-black">Flash Sale &amp; Promo</span></span>
+                                        </span>
                                     ) : category ? (
                                         <span>Kategori: <span className="text-red-600 font-black">{categoryDisplayName}</span></span>
                                     ) : (
@@ -352,7 +380,9 @@ export default async function SearchPage({
                         <div className="flex-1">
                              {/* Products Rendering Block */}
                              {products.length === 0 ? (
-                                 <div className="text-center py-16 px-4 bg-white rounded-2xl border border-[#e2e8f0] shadow-sm flex flex-col items-center justify-center">
+                                 <div className="space-y-3">
+                                     {activeFiltersNode}
+                                     <div className="text-center py-16 px-4 bg-white rounded-2xl border border-[#e2e8f0] shadow-sm flex flex-col items-center justify-center">
                                      <div className="w-14 h-14 bg-red-50 rounded-full flex items-center justify-center text-red-500 mb-4 animate-pulse">
                                          <svg className="w-7 h-7" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
@@ -377,6 +407,7 @@ export default async function SearchPage({
                                          >
                                              Kembali ke Beranda
                                          </Link>
+                                     </div>
                                      </div>
                                  </div>
                              ) : (

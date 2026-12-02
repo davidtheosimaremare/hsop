@@ -7,6 +7,7 @@ import Image from "next/image";
 import { useCart } from "@/lib/useCart";
 import { getProductSlug } from "@/lib/utils";
 import { usePricing } from "@/lib/PricingContext";
+import PromoBadge from "@/components/public/PromoBadge";
 
 interface Product {
     id: number;
@@ -60,14 +61,17 @@ export default function ProductCard({ product, variant = 'default' }: ProductCar
 
     if (variant === 'compact') {
         return (
-            <div className="group bg-white rounded-2xl border border-slate-100 overflow-hidden hover:-translate-y-1 hover:shadow-xl hover:border-red-500/10 transition-all duration-300 flex flex-col h-full shadow-sm min-h-0">
+            <div className={`group bg-white rounded-2xl border ${!priceInfo.isHidden && priceInfo.isProductDiscount ? 'border-red-200/80' : 'border-slate-100'} overflow-hidden hover:-translate-y-1 hover:shadow-xl hover:border-red-500/20 transition-all duration-300 flex flex-col h-full shadow-sm min-h-0`}>
                 {/* Product Image - Flexible & Larger */}
                 <Link prefetch={false} href={`/produk/${getProductSlug(product as any)}`} className="block relative flex-1 min-h-0 overflow-hidden bg-slate-50/40">
                     {!priceInfo.isHidden && priceInfo.isProductDiscount && (
-                        <span className="absolute top-2 left-2 z-10 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-red-600 text-white text-[9px] font-extrabold shadow-xs tracking-tight">
-                            {priceInfo.productDiscountLabel || "Promo"}
-                            {priceInfo.savingsPercent && priceInfo.savingsPercent > 0 ? ` -${priceInfo.savingsPercent}%` : ""}
-                        </span>
+                        <div className="absolute top-2 left-2 z-10">
+                            <PromoBadge
+                                label={priceInfo.productDiscountLabel}
+                                savingsPercent={priceInfo.savingsPercent}
+                                size="xs"
+                            />
+                        </div>
                     )}
                     <div className="h-full w-full relative p-2 transition-transform duration-500 group-hover:scale-105">
                         {product.image ? (
@@ -151,14 +155,17 @@ export default function ProductCard({ product, variant = 'default' }: ProductCar
 
     // Default Variant (Normal Layout)
     return (
-        <div className="group bg-white rounded-2xl border border-slate-150 overflow-hidden hover:-translate-y-1 hover:shadow-xl hover:border-red-500/10 transition-all duration-300 flex flex-col h-full shadow-xs">
+        <div className={`group bg-white rounded-2xl border ${!priceInfo.isHidden && priceInfo.isProductDiscount ? 'border-red-200/80' : 'border-slate-150'} overflow-hidden hover:-translate-y-1 hover:shadow-xl hover:border-red-500/20 transition-all duration-300 flex flex-col h-full shadow-xs`}>
             {/* Product Image - Larger */}
             <Link prefetch={false} href={`/produk/${getProductSlug(product as any)}`} className="block relative overflow-hidden bg-slate-50/40">
                 {!priceInfo.isHidden && priceInfo.isProductDiscount && (
-                    <span className="absolute top-2.5 left-2.5 z-10 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-red-600 text-white text-[10px] font-extrabold shadow-xs tracking-tight">
-                        {priceInfo.productDiscountLabel || "Promo"}
-                        {priceInfo.savingsPercent && priceInfo.savingsPercent > 0 ? ` -${priceInfo.savingsPercent}%` : ""}
-                    </span>
+                    <div className="absolute top-2.5 left-2.5 z-10">
+                        <PromoBadge
+                            label={priceInfo.productDiscountLabel}
+                            savingsPercent={priceInfo.savingsPercent}
+                            size="sm"
+                        />
+                    </div>
                 )}
                 <div className="aspect-square relative p-3 transition-transform duration-500 group-hover:scale-104">
                     {product.image ? (
@@ -206,13 +213,20 @@ export default function ProductCard({ product, variant = 'default' }: ProductCar
                             </a>
                         ) : (
                             <>
-                                <div className="flex flex-col">
+                                <div className="flex flex-col min-w-0">
                                     {priceInfo.hasDiscount ? (
                                         <>
                                             {(priceInfo.isCustomerDiscount || priceInfo.isProductDiscount) && priceInfo.originalPriceWithPPN > priceInfo.discountedPriceWithPPN && (
-                                                <p className="text-xs text-slate-400 line-through">
-                                                    Rp {formatPrice(priceInfo.originalPriceWithPPN)}
-                                                </p>
+                                                <div className="flex items-center gap-1.5 flex-wrap">
+                                                    <p className="text-[11px] md:text-xs text-slate-400 line-through font-medium">
+                                                        Rp {formatPrice(priceInfo.originalPriceWithPPN)}
+                                                    </p>
+                                                    {priceInfo.savingsPercent && priceInfo.savingsPercent > 0 ? (
+                                                        <span className="text-[9px] font-extrabold px-1 py-0.5 rounded bg-red-50 text-red-600 leading-none">
+                                                            -{priceInfo.savingsPercent}%
+                                                        </span>
+                                                    ) : null}
+                                                </div>
                                             )}
                                             <p className="text-sm md:text-base font-black text-red-600 tracking-tight">
                                                 Rp {formatPrice(priceInfo.discountedPriceWithPPN)}

@@ -2,10 +2,12 @@
 
 import React from "react";
 import ProductCard from "@/components/public/ProductCard";
+import PromoBadge from "@/components/public/PromoBadge";
 import { ChevronRight, ShoppingCart } from "lucide-react";
 import Link from "next/link";
 import Image from "next/image";
 import { getProductSlug } from "@/lib/utils";
+import { usePricing } from "@/lib/PricingContext";
 
 interface ProductGridSectionProps {
     title: string;
@@ -24,10 +26,21 @@ export default function ProductGridSection({
     bannerImage,
     bannerLink 
 }: ProductGridSectionProps) {
+    const { getPriceInfo } = usePricing();
+
     if (!products || products.length === 0) return null;
 
     const featuredProduct = products[0];
     const otherProducts = products.slice(1);
+    const featuredPriceInfo = getPriceInfo(
+        featuredProduct.price,
+        featuredProduct.category || null,
+        featuredProduct.availableToSell || 0,
+        featuredProduct.brand || null,
+        true,
+        featuredProduct.sku,
+        featuredProduct.name
+    );
 
     return (
         <section className="py-16 bg-transparent relative border-b border-gray-200/50 last:border-0">
@@ -90,9 +103,17 @@ export default function ProductGridSection({
                             /* Default Featured Product Card */
                             <div className="group bg-white/60 backdrop-blur-xl rounded-3xl border border-white/80 overflow-hidden shadow-[0_8px_30px_rgb(0,0,0,0.04)] hover:shadow-[0_20px_40px_rgb(220,38,38,0.12)] hover:-translate-y-2 transition-all duration-500 flex flex-col relative h-full">
                                 <div className="absolute top-6 left-6 z-10">
-                                    <span className="bg-red-600/90 backdrop-blur-md text-white text-[10px] font-black px-4 py-2 rounded-xl uppercase tracking-[0.2em] shadow-lg shadow-red-500/30">
-                                        Hot Item
-                                    </span>
+                                    {!featuredPriceInfo.isHidden && featuredPriceInfo.isProductDiscount ? (
+                                        <PromoBadge
+                                            label={featuredPriceInfo.productDiscountLabel}
+                                            savingsPercent={featuredPriceInfo.savingsPercent}
+                                            size="md"
+                                        />
+                                    ) : (
+                                        <span className="bg-red-600/90 backdrop-blur-md text-white text-[10px] font-black px-4 py-2 rounded-xl uppercase tracking-[0.2em] shadow-lg shadow-red-500/30">
+                                            Hot Item
+                                        </span>
+                                    )}
                                 </div>
 
                                 <Link 
@@ -127,10 +148,30 @@ export default function ProductGridSection({
                                     <div className="mt-auto">
                                         <div className="flex items-center justify-between gap-4">
                                             <div className="flex flex-col">
-                                                <span className="text-[9px] text-gray-400 font-black uppercase tracking-[0.2em] mb-1">Starting From</span>
-                                                <span className="text-2xl font-black text-red-600 tracking-tighter">
-                                                    Rp {new Intl.NumberFormat("id-ID").format(Math.round(featuredProduct.price))}
-                                                </span>
+                                                {featuredPriceInfo.isHidden ? (
+                                                    <span className="text-sm font-bold text-emerald-600">Hubungi Sales</span>
+                                                ) : (
+                                                    <>
+                                                        <span className="text-[9px] text-gray-400 font-black uppercase tracking-[0.2em] mb-1">
+                                                            {featuredPriceInfo.isProductDiscount
+                                                                ? featuredPriceInfo.productDiscountLabel || "Harga Promo"
+                                                                : "Starting From"}
+                                                        </span>
+                                                        {(featuredPriceInfo.isCustomerDiscount || featuredPriceInfo.isProductDiscount) &&
+                                                            featuredPriceInfo.originalPriceWithPPN > featuredPriceInfo.discountedPriceWithPPN && (
+                                                            <span className="text-xs text-slate-400 line-through font-semibold">
+                                                                Rp {new Intl.NumberFormat("id-ID").format(Math.round(featuredPriceInfo.originalPriceWithPPN))}
+                                                            </span>
+                                                        )}
+                                                        <span className="text-2xl font-black text-red-600 tracking-tighter">
+                                                            Rp {new Intl.NumberFormat("id-ID").format(Math.round(
+                                                                featuredPriceInfo.hasDiscount
+                                                                    ? featuredPriceInfo.discountedPriceWithPPN
+                                                                    : featuredPriceInfo.originalPriceWithPPN
+                                                            ))}
+                                                        </span>
+                                                    </>
+                                                )}
                                             </div>
                                             <Link 
                                                 href={`/produk/${getProductSlug(featuredProduct)}`}

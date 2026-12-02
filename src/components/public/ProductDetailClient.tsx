@@ -4,13 +4,14 @@ import { useState, useRef } from "react";
 import { 
     Share2, Minus, Plus, ShoppingCart, MessageCircle, 
     ChevronLeft, ChevronRight, Copy, FileDown, Check, 
-    Percent, Clock, Shield, Sparkles, X, ZoomIn, Info
+    Percent, Clock, Shield, Sparkles, X, ZoomIn, Info, CalendarClock
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import Image from "next/image";
 import { motion, AnimatePresence } from "framer-motion";
 import Link from "next/link";
 import ShareButton from "./ShareButton";
+import PromoBadge, { formatPromoDateId, getPromoTagTheme } from "./PromoBadge";
 import { getProductSlug, cn, formatRichText } from "@/lib/utils";
 import { useCart } from "@/lib/useCart";
 import { usePricing } from "@/lib/PricingContext";
@@ -58,6 +59,15 @@ export default function ProductDetailClient({ product, relatedProducts, whatsapp
     // Explicit prices for split scenario
     const readyPriceInfo = getPriceInfo(product.price, product.category || null, 100, product.brand || null, true, product.sku, product.name); // Force ready
     const indentPriceInfo = getPriceInfo(product.price, product.category || null, 0, product.brand || null, true, product.sku, product.name); // Force indent
+    const activePriceInfo = product.availableToSell > 0 ? readyPriceInfo : indentPriceInfo;
+    const promoTheme = activePriceInfo.isProductDiscount
+        ? getPromoTagTheme(activePriceInfo.productDiscountLabel)
+        : null;
+    const promoEndLabel = formatPromoDateId(activePriceInfo.productDiscountRule?.endDate);
+    const promoSavingsRp = Math.max(
+        0,
+        activePriceInfo.originalPriceWithPPN - activePriceInfo.discountedPriceWithPPN
+    );
 
     const formatPrice = (price: number) => {
         return new Intl.NumberFormat("id-ID").format(Math.round(price));
@@ -226,6 +236,15 @@ export default function ProductDetailClient({ product, relatedProducts, whatsapp
                             className="aspect-square bg-slate-50/20 rounded-xl mb-4 flex items-center justify-center relative overflow-hidden border border-slate-50 group cursor-zoom-in"
                             title="Klik untuk memperbesar gambar"
                         >
+                            {!activePriceInfo.isHidden && activePriceInfo.isProductDiscount && (
+                                <div className="absolute top-3 left-3 z-10 pointer-events-none">
+                                    <PromoBadge
+                                        label={activePriceInfo.productDiscountLabel}
+                                        savingsPercent={activePriceInfo.savingsPercent}
+                                        size="md"
+                                    />
+                                </div>
+                            )}
                             {activeImage ? (
                                 <>
                                     <Image
@@ -327,58 +346,74 @@ export default function ProductDetailClient({ product, relatedProducts, whatsapp
                         </span>
                     </div>
 
-                    {/* Direct Price - No box container for a premium, clean, spacious look */}
+                    {/* Price & Promo Banner Display */}
                     <div className="mb-5 select-none">
-                        {readyPriceInfo.isHidden ? null : product.availableToSell > 0 ? (
-                            readyPriceInfo.hasDiscount ? (
-                                <div className="flex flex-col">
-                                    {(readyPriceInfo.isCustomerDiscount || readyPriceInfo.isProductDiscount) && (
-                                        <div className="flex items-center gap-2 mb-1 flex-wrap">
-                                            <span className="text-sm text-slate-400 line-through font-semibold">
-                                                Rp {formatPrice(readyPriceInfo.originalPriceWithPPN)}
+                        {activePriceInfo.isHidden ? null : activePriceInfo.isProductDiscount && activePriceInfo.hasDiscount && promoTheme ? (
+                            <div className={cn("rounded-2xl border overflow-hidden shadow-xs", promoTheme.bannerBorder, promoTheme.bannerSurfaceBg)}>
+                                {/* Promo Strip Header matching Admin Tag */}
+                                <div className={cn("px-3.5 py-2 flex items-center justify-between gap-2 flex-wrap", promoTheme.bannerHeaderBg)}>
+                                    <div className="flex items-center gap-1.5 font-black text-xs uppercase tracking-wider">
+                                        <promoTheme.Icon className={cn("w-4 h-4 shrink-0", promoTheme.iconClassName)} />
+                                        <span>{activePriceInfo.productDiscountLabel || "Promo"}</span>
+                                        {activePriceInfo.savingsPercent && activePriceInfo.savingsPercent > 0 ? (
+                                            <span className="bg-black/20 px-1.5 py-0.5 rounded text-[10px] font-black">
+                                                Hemat {activePriceInfo.savingsPercent}%
                                             </span>
-                                            {readyPriceInfo.isProductDiscount && (
-                                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-red-600 text-white text-[10px] font-extrabold uppercase tracking-wide">
-                                                    {readyPriceInfo.productDiscountLabel || "Promo"}
-                                                    {readyPriceInfo.savingsPercent && readyPriceInfo.savingsPercent > 0 ? ` -${readyPriceInfo.savingsPercent}%` : ""}
+                                        ) : null}
+                                    </div>
+                                    {promoEndLabel ? (
+                                        <span className="inline-flex items-center gap-1 text-[10px] font-bold text-white/95 bg-black/15 px-2 py-0.5 rounded-full">
+                                            <CalendarClock className="w-3 h-3" />
+                                            s/d {promoEndLabel}
+                                        </span>
+                                    ) : (
+                                        <span className="text-[10px] font-bold text-white/95 bg-black/15 px-2 py-0.5 rounded-full">
+                                            Penawaran Terbatas
+                                        </span>
+                                    )}
+                                </div>
+
+                                {/* Promo Price Body with Clear Strikethrough */}
+                                <div className="px-4 py-3 flex flex-col gap-1">
+                                    {activePriceInfo.originalPriceWithPPN > activePriceInfo.discountedPriceWithPPN && (
+                                        <div className="flex items-center gap-2 flex-wrap">
+                                            <span className="text-sm md:text-base text-slate-400 line-through font-semibold">
+                                                Rp {formatPrice(activePriceInfo.originalPriceWithPPN)}
+                                            </span>
+                                            {promoSavingsRp > 0 && (
+                                                <span className={cn("inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-extrabold border", promoTheme.softPillBg)}>
+                                                    Hemat Rp {formatPrice(promoSavingsRp)}
                                                 </span>
                                             )}
                                         </div>
                                     )}
-                                    <p className="text-2xl font-extrabold text-red-600 tracking-tight">
-                                        Rp {formatPrice(readyPriceInfo.discountedPriceWithPPN)}
+                                    <p className="text-2xl md:text-3xl font-black text-red-600 tracking-tight">
+                                        Rp {formatPrice(activePriceInfo.discountedPriceWithPPN)}
                                     </p>
                                 </div>
-                            ) : (
+                            </div>
+                        ) : activePriceInfo.hasDiscount ? (
+                            <div className="flex flex-col">
+                                {activePriceInfo.isCustomerDiscount && activePriceInfo.originalPriceWithPPN > activePriceInfo.discountedPriceWithPPN && (
+                                    <div className="flex items-center gap-2 mb-1 flex-wrap">
+                                        <span className="text-sm text-slate-400 line-through font-semibold">
+                                            Rp {formatPrice(activePriceInfo.originalPriceWithPPN)}
+                                        </span>
+                                        {activePriceInfo.savingsPercent && activePriceInfo.savingsPercent > 0 ? (
+                                            <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-red-50 text-red-600 text-[10px] font-extrabold">
+                                                -{activePriceInfo.savingsPercent}%
+                                            </span>
+                                        ) : null}
+                                    </div>
+                                )}
                                 <p className="text-2xl font-extrabold text-red-600 tracking-tight">
-                                    Rp {formatPrice(readyPriceInfo.originalPriceWithPPN)}
+                                    Rp {formatPrice(activePriceInfo.discountedPriceWithPPN)}
                                 </p>
-                            )
+                            </div>
                         ) : (
-                            indentPriceInfo.hasDiscount ? (
-                                <div className="flex flex-col">
-                                    {(indentPriceInfo.isCustomerDiscount || indentPriceInfo.isProductDiscount) && (
-                                        <div className="flex items-center gap-2 mb-1 flex-wrap">
-                                            <span className="text-sm text-slate-400 line-through font-semibold">
-                                                Rp {formatPrice(indentPriceInfo.originalPriceWithPPN)}
-                                            </span>
-                                            {indentPriceInfo.isProductDiscount && (
-                                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-red-600 text-white text-[10px] font-extrabold uppercase tracking-wide">
-                                                    {indentPriceInfo.productDiscountLabel || "Promo"}
-                                                    {indentPriceInfo.savingsPercent && indentPriceInfo.savingsPercent > 0 ? ` -${indentPriceInfo.savingsPercent}%` : ""}
-                                                </span>
-                                            )}
-                                        </div>
-                                    )}
-                                    <p className="text-2xl font-extrabold text-red-600 tracking-tight">
-                                        Rp {formatPrice(indentPriceInfo.discountedPriceWithPPN)}
-                                    </p>
-                                </div>
-                            ) : (
-                                <p className="text-2xl font-extrabold text-red-600 tracking-tight">
-                                    Rp {formatPrice(indentPriceInfo.originalPriceWithPPN)}
-                                </p>
-                            )
+                            <p className="text-2xl font-extrabold text-red-600 tracking-tight">
+                                Rp {formatPrice(activePriceInfo.originalPriceWithPPN)}
+                            </p>
                         )}
                     </div>
 
@@ -399,9 +434,19 @@ export default function ProductDetailClient({ product, relatedProducts, whatsapp
                             <Check className="w-3.5 h-3.5" />
                             Termasuk PPN 11%
                         </span>
-                        {product.availableToSell > 0 && readyPriceInfo.isProductDiscount && readyPriceInfo.productDiscountStockCondition === "READY_ONLY" && (
+                        {!activePriceInfo.isHidden && activePriceInfo.isProductDiscount && activePriceInfo.productDiscountStockCondition === "READY_ONLY" && (
                             <span className="text-[11px] px-3 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 font-bold tracking-wide flex items-center gap-1.5 shadow-2xs select-none">
                                 Promo Khusus Ready Stock
+                            </span>
+                        )}
+                        {!activePriceInfo.isHidden && activePriceInfo.isProductDiscount && activePriceInfo.productDiscountStockCondition === "INDENT_ONLY" && (
+                            <span className="text-[11px] px-3 py-1 rounded-lg bg-sky-50 text-sky-800 border border-sky-200 font-bold tracking-wide flex items-center gap-1.5 shadow-2xs select-none">
+                                Promo Khusus Indent
+                            </span>
+                        )}
+                        {!activePriceInfo.isHidden && activePriceInfo.isProductDiscount && activePriceInfo.productDiscountStockCondition === "ALL" && (
+                            <span className="text-[11px] px-3 py-1 rounded-lg bg-violet-50 text-violet-800 border border-violet-200 font-bold tracking-wide flex items-center gap-1.5 shadow-2xs select-none">
+                                Promo Ready &amp; Indent
                             </span>
                         )}
                     </div>
@@ -481,28 +526,50 @@ export default function ProductDetailClient({ product, relatedProducts, whatsapp
                         {!readyPriceInfo.isHidden && (() => {
                             const stock = product.availableToSell || 0;
                             let total = 0;
+                            let normalTotal = 0;
                             const pricesEqual = readyPriceInfo.discountedPriceWithPPN === indentPriceInfo.discountedPriceWithPPN;
+                            const showStrike =
+                                readyPriceInfo.isProductDiscount ||
+                                readyPriceInfo.isCustomerDiscount ||
+                                indentPriceInfo.isProductDiscount ||
+                                indentPriceInfo.isCustomerDiscount;
 
                             if (pricesEqual) {
                                 total = readyPriceInfo.discountedPriceWithPPN * quantity;
+                                normalTotal = readyPriceInfo.originalPriceWithPPN * quantity;
                             } else if (stock > 0) {
                                 if (quantity <= stock) {
                                     total = readyPriceInfo.discountedPriceWithPPN * quantity;
+                                    normalTotal = readyPriceInfo.originalPriceWithPPN * quantity;
                                 } else {
                                     total = (readyPriceInfo.discountedPriceWithPPN * stock) + (indentPriceInfo.discountedPriceWithPPN * (quantity - stock));
+                                    normalTotal = (readyPriceInfo.originalPriceWithPPN * stock) + (indentPriceInfo.originalPriceWithPPN * (quantity - stock));
                                 }
                             } else {
                                 total = indentPriceInfo.discountedPriceWithPPN * quantity;
+                                normalTotal = indentPriceInfo.originalPriceWithPPN * quantity;
                             }
+
+                            const totalSavings = Math.max(0, normalTotal - total);
 
                             return (
                                 <div className="flex flex-col mb-4">
+                                    {showStrike && totalSavings > 0 && (
+                                        <span className="text-xs text-slate-400 line-through font-semibold">
+                                            Rp {formatPrice(normalTotal)}
+                                        </span>
+                                    )}
                                     <p className="text-xl font-extrabold text-red-600 tracking-tight">
                                         Rp {formatPrice(total)}
                                     </p>
+                                    {showStrike && totalSavings > 0 && (
+                                        <span className="text-[10px] text-emerald-700 mt-0.5 font-bold">
+                                            Hemat Rp {formatPrice(totalSavings)}
+                                        </span>
+                                    )}
                                     {(!pricesEqual && quantity > stock && stock > 0) && (
                                         <span className="text-[10px] text-amber-600 mt-1 font-bold">
-                                            *Harga campuran Ready & Indent
+                                            *Harga campuran Ready &amp; Indent
                                         </span>
                                     )}
                                 </div>
@@ -703,10 +770,13 @@ export default function ProductDetailClient({ product, relatedProducts, whatsapp
                                         {/* Product Image */}
                                         <div className="aspect-square bg-slate-50/30 relative p-3 transition-transform duration-500 group-hover:scale-102">
                                             {!relPriceInfo.isHidden && relPriceInfo.isProductDiscount && (
-                                                <span className="absolute top-2.5 left-2.5 z-10 inline-flex items-center px-2 py-0.5 rounded-lg bg-red-600 text-white text-[9px] font-extrabold shadow-xs">
-                                                    {relPriceInfo.productDiscountLabel || "Promo"}
-                                                    {relPriceInfo.savingsPercent && relPriceInfo.savingsPercent > 0 ? ` -${relPriceInfo.savingsPercent}%` : ""}
-                                                </span>
+                                                <div className="absolute top-2.5 left-2.5 z-10">
+                                                    <PromoBadge
+                                                        label={relPriceInfo.productDiscountLabel}
+                                                        savingsPercent={relPriceInfo.savingsPercent}
+                                                        size="xs"
+                                                    />
+                                                </div>
                                             )}
                                             {relProduct.image ? (
                                                 <Image

@@ -22,11 +22,16 @@ const ProductGridSection = dynamic(() => import("@/components/home/ProductGridSe
 
 import { getSiteSetting } from "@/app/actions/settings";
 import { getLatestNews } from "@/app/actions/news";
-import { getMarkupExemptionRules } from "@/app/actions/markup-rules";
-import { getProductDiscountRules } from "@/app/actions/product-discounts";
+import { getCustomerPricingData } from "@/app/actions/customer-pricing";
 import { db } from "@/lib/db";
 import { memoryCache } from "@/lib/cache";
 import { PricingProvider } from "@/lib/PricingContext";
+import {
+  getJakartaDateString,
+  getProductDiscountStatus,
+  findApplicableProductDiscount,
+} from "@/lib/pricing";
+import FlashSaleSection from "@/components/home/FlashSaleSection";
 
 // Cache homepage data via in-memory cache
 function getClientProjects() {
@@ -198,8 +203,7 @@ export default async function Home() {
     lowVoltageProducts,
     motorProducts,
     hidePriceRules,
-    markupExemptionRules,
-    productDiscounts
+    pricingData
   ] = await Promise.all([
     getSiteSetting("homepage_grid_categories"),
     getClientProjects(),
@@ -240,9 +244,91 @@ export default async function Home() {
       orderBy: { availableToSell: 'desc' }
     }),
     getSiteSetting("hide_price_rules"),
-    getMarkupExemptionRules(),
-    getProductDiscountRules()
+    getCustomerPricingData()
   ]);
+
+  // Resolve active Flash Sale / Promo products for homepage section
+  const productDiscounts = pricingData.productDiscounts || [];
+  const todayJakarta = getJakartaDateString();
+  const activeDiscountRules = productDiscounts.filter(
+    (r) => getProductDiscountStatus(r, todayJakarta) === "ACTIVE"
+  );
+
+  let flashSaleProducts: {
+    id: string;
+    name: string;
+    sku: string;
+    brand: string | null;
+    price: number;
+    image: string | null;
+    availableToSell: number;
+    category: string | null;
+  }[] = [];
+  let totalPromoCount = 0;
+  let nearestPromoEndDate: string | null = null;
+
+  if (activeDiscountRules.length > 0) {
+    const activeSkus = Array.from(
+      new Set(activeDiscountRules.map((r) => r.sku.trim()).filter(Boolean))
+    );
+
+    if (activeSkus.length > 0) {
+      const promoCandidates = await db.product.findMany({
+        where: {
+          isVisible: true,
+          sku: { in: activeSkus, mode: "insensitive" },
+        },
+        select: {
+          id: true,
+          name: true,
+          sku: true,
+          brand: true,
+          price: true,
+          image: true,
+          availableToSell: true,
+          category: true,
+        },
+      });
+
+      const matchedWithRule = promoCandidates
+        .map((p) => {
+          const rule = findApplicableProductDiscount(
+            p.sku,
+            p.availableToSell,
+            activeDiscountRules,
+            todayJakarta
+          );
+          return rule ? { product: p, rule } : null;
+        })
+        .filter(
+          (
+            item
+          ): item is {
+            product: (typeof promoCandidates)[number];
+            rule: (typeof activeDiscountRules)[number];
+          } => item !== null
+        );
+
+      matchedWithRule.sort((a, b) => {
+        const aFlash = (a.rule.badgeLabel || "").toLowerCase().includes("flash") ? 0 : 1;
+        const bFlash = (b.rule.badgeLabel || "").toLowerCase().includes("flash") ? 0 : 1;
+        if (aFlash !== bFlash) return aFlash - bFlash;
+        const aReady = (a.product.availableToSell || 0) > 0 ? 0 : 1;
+        const bReady = (b.product.availableToSell || 0) > 0 ? 0 : 1;
+        if (aReady !== bReady) return aReady - bReady;
+        return (b.rule.updatedAt || "").localeCompare(a.rule.updatedAt || "");
+      });
+
+      totalPromoCount = matchedWithRule.length;
+      flashSaleProducts = matchedWithRule.slice(0, 16).map((m) => m.product);
+
+      const endDates = matchedWithRule
+        .map((m) => m.rule.endDate?.trim())
+        .filter((d): d is string => Boolean(d))
+        .sort();
+      nearestPromoEndDate = endDates[0] || null;
+    }
+  }
 
   // 1. Fetch specific protection products requested by user
   const protectionSkus = [
@@ -385,7 +471,19 @@ export default async function Home() {
       <HeroSlider banners={activeBanners} />
       <Suspense fallback={<div className="h-64 flex items-center justify-center"><div className="w-8 h-8 border-4 border-red-600 border-t-transparent rounded-full animate-spin" /></div>}>
         <CategorySection categories={gridCategories} title="Kategori Utama" hideViewAll={false} />
-      <PricingProvider initialCustomer={null} initialMappings={[]} initialHidePriceRules={hidePriceRules as any} initialMarkupExemptions={markupExemptionRules} initialProductDiscounts={productDiscounts}>
+      <PricingProvider
+        initialCustomer={pricingData.customer}
+        initialMappings={pricingData.categoryMappings}
+        initialDiscountRules={pricingData.discountRules}
+        initialHidePriceRules={hidePriceRules as any}
+        initialMarkupExemptions={pricingData.markupExemptions}
+        initialProductDiscounts={productDiscounts}
+      >
+        <FlashSaleSection
+          products={flashSaleProducts}
+          totalCount={totalPromoCount}
+          nearestEndDate={nearestPromoEndDate}
+        />
         <div className="bg-gray-50 pb-12">
             <ProductGridSection 
                 title="Proteksi" 

@@ -6,6 +6,7 @@ import ViewToggle, { ViewMode } from "./ViewToggle";
 import ProductCard from "./ProductCard";
 import ProductListItem from "./ProductListItem";
 import StockFilter from "./StockFilter";
+import PromoFilter from "./PromoFilter";
 import ProductSort from "./ProductSort";
 
 const VIEW_MODE_COOKIE = "hsop-product-view";
@@ -59,6 +60,7 @@ export default function ProductGrid({ products, total, activeFiltersNode }: Prod
                             </p>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
+                            <PromoFilter />
                             <StockFilter />
                             <ProductSort />
                             <div className="hidden sm:block w-[1px] h-6 bg-slate-200 mx-1" />

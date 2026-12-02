@@ -4,6 +4,8 @@ import { db } from "@/lib/db";
 import { Prisma } from "@prisma/client";
 import { cache } from "react";
 import { memoryCache } from "@/lib/cache";
+import { getProductDiscountRules } from "@/app/actions/product-discounts";
+import { getJakartaDateString, getProductDiscountStatus } from "@/lib/pricing";
 
 // Cached lookups for hidden categories/brands (rarely change, safe to cache 1h)
 async function getHiddenCategoryNames() {
@@ -118,6 +120,8 @@ export interface ProductFilterParams {
     pole?: string;    // e.g. '3P', '4P'
     ampere?: string;  // e.g. '1000A', '63A'
     breakingCapacity?: string; // e.g. '55kA', '36kA'
+    promoOnly?: boolean;
+    promoTag?: string;
 }
 
 export async function getPublicProducts({
@@ -130,7 +134,9 @@ export async function getPublicProducts({
     brand,
     pole,
     ampere,
-    breakingCapacity
+    breakingCapacity,
+    promoOnly,
+    promoTag
 }: ProductFilterParams) {
     const skip = (page - 1) * pageSize;
 
@@ -233,6 +239,64 @@ export async function getPublicProducts({
         ];
     }
 
+    // === PROMO / FLASH SALE FILTER ===
+    if (promoOnly || promoTag) {
+        const discountRules = await getProductDiscountRules();
+        const todayJakarta = getJakartaDateString();
+        let activeRules = discountRules.filter(
+            (r) => getProductDiscountStatus(r, todayJakarta) === "ACTIVE"
+        );
+
+        if (promoTag && promoTag.trim()) {
+            const targetTag = promoTag.trim().toLowerCase();
+            activeRules = activeRules.filter(
+                (r) => (r.badgeLabel || "Promo").trim().toLowerCase() === targetTag
+            );
+        }
+
+        if (activeRules.length === 0) {
+            return {
+                products: [],
+                pagination: {
+                    total: 0,
+                    page,
+                    pageSize,
+                    totalPages: 0,
+                },
+            };
+        }
+
+        const promoConditions: Prisma.ProductWhereInput[] = activeRules
+            .filter((r) => r.sku && r.sku.trim())
+            .map((rule) => {
+                const skuFilter = { sku: { equals: rule.sku.trim(), mode: "insensitive" as const } };
+                if (rule.stockCondition === "READY_ONLY") {
+                    return { ...skuFilter, availableToSell: { gt: 0 } };
+                }
+                if (rule.stockCondition === "INDENT_ONLY") {
+                    return { ...skuFilter, availableToSell: { lte: 0 } };
+                }
+                return skuFilter;
+            });
+
+        if (promoConditions.length === 0) {
+            return {
+                products: [],
+                pagination: {
+                    total: 0,
+                    page,
+                    pageSize,
+                    totalPages: 0,
+                },
+            };
+        }
+
+        where.AND = [
+            ...(Array.isArray(where.AND) ? where.AND : (where.AND ? [where.AND as any] : [])),
+            { OR: promoConditions },
+        ];
+    }
+
     let orderBy: Prisma.ProductOrderByWithRelationInput = { createdAt: "desc" };
 
     switch (sort) {
@@ -261,8 +325,8 @@ export async function getPublicProducts({
             break;
     }
 
-    // Default: Filter for "Siemens" in any field if no query, no category, and no brand is provided
-    if (!query && (!category || category === "all") && (!brand || brand === "all")) {
+    // Default: Filter for "Siemens" in any field if no query, no category, no brand, and no promo filter is provided
+    if (!query && (!category || category === "all") && (!brand || brand === "all") && !promoOnly && !promoTag) {
         where.OR = [
             { name: { contains: "Siemens", mode: "insensitive" } },
             { brand: { contains: "Siemens", mode: "insensitive" } },
@@ -497,8 +561,10 @@ export async function getProductSpecFilters(params: {
     query?: string;
     category?: string;
     brand?: string;
+    promoOnly?: boolean;
+    promoTag?: string;
 }) {
-    const cacheKey = `specs:${params.query || ''}:${params.category || ''}:${params.brand || ''}`;
+    const cacheKey = `specs:${params.query || ''}:${params.category || ''}:${params.brand || ''}:${params.promoOnly ? '1' : '0'}:${params.promoTag || ''}`;
     
     return memoryCache.getOrFetch(cacheKey, async () => {
         // Build a base where clause matching the current search context
@@ -557,7 +623,7 @@ export async function getProductSpecFilters(params: {
         }
 
         // Default Siemens filter if no context
-        if (!params.query && (!params.category || params.category === "all") && (!params.brand || params.brand === "all")) {
+        if (!params.query && (!params.category || params.category === "all") && (!params.brand || params.brand === "all") && !params.promoOnly && !params.promoTag) {
             where.OR = [
                 { name: { contains: "Siemens", mode: "insensitive" } },
                 { brand: { contains: "Siemens", mode: "insensitive" } },
