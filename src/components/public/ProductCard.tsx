@@ -63,6 +63,12 @@ export default function ProductCard({ product, variant = 'default' }: ProductCar
             <div className="group bg-white rounded-2xl border border-slate-100 overflow-hidden hover:-translate-y-1 hover:shadow-xl hover:border-red-500/10 transition-all duration-300 flex flex-col h-full shadow-sm min-h-0">
                 {/* Product Image - Flexible & Larger */}
                 <Link prefetch={false} href={`/produk/${getProductSlug(product as any)}`} className="block relative flex-1 min-h-0 overflow-hidden bg-slate-50/40">
+                    {!priceInfo.isHidden && priceInfo.isProductDiscount && (
+                        <span className="absolute top-2 left-2 z-10 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-red-600 text-white text-[9px] font-extrabold shadow-xs tracking-tight">
+                            {priceInfo.productDiscountLabel || "Promo"}
+                            {priceInfo.savingsPercent && priceInfo.savingsPercent > 0 ? ` -${priceInfo.savingsPercent}%` : ""}
+                        </span>
+                    )}
                     <div className="h-full w-full relative p-2 transition-transform duration-500 group-hover:scale-105">
                         {product.image ? (
                             <Image
@@ -96,7 +102,7 @@ export default function ProductCard({ product, variant = 'default' }: ProductCar
                             <div className="flex flex-col">
                                 {priceInfo.isHidden ? null : priceInfo.hasDiscount ? (
                                     <>
-                                        {priceInfo.isCustomerDiscount && (
+                                        {(priceInfo.isCustomerDiscount || priceInfo.isProductDiscount) && priceInfo.originalPriceWithPPN > priceInfo.discountedPriceWithPPN && (
                                             <p className="text-[9px] text-gray-400 line-through">
                                                 Rp {formatPrice(priceInfo.originalPriceWithPPN)}
                                             </p>
@@ -148,6 +154,12 @@ export default function ProductCard({ product, variant = 'default' }: ProductCar
         <div className="group bg-white rounded-2xl border border-slate-150 overflow-hidden hover:-translate-y-1 hover:shadow-xl hover:border-red-500/10 transition-all duration-300 flex flex-col h-full shadow-xs">
             {/* Product Image - Larger */}
             <Link prefetch={false} href={`/produk/${getProductSlug(product as any)}`} className="block relative overflow-hidden bg-slate-50/40">
+                {!priceInfo.isHidden && priceInfo.isProductDiscount && (
+                    <span className="absolute top-2.5 left-2.5 z-10 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-red-600 text-white text-[10px] font-extrabold shadow-xs tracking-tight">
+                        {priceInfo.productDiscountLabel || "Promo"}
+                        {priceInfo.savingsPercent && priceInfo.savingsPercent > 0 ? ` -${priceInfo.savingsPercent}%` : ""}
+                    </span>
+                )}
                 <div className="aspect-square relative p-3 transition-transform duration-500 group-hover:scale-104">
                     {product.image ? (
                         <Image
@@ -197,7 +209,7 @@ export default function ProductCard({ product, variant = 'default' }: ProductCar
                                 <div className="flex flex-col">
                                     {priceInfo.hasDiscount ? (
                                         <>
-                                            {priceInfo.isCustomerDiscount && (
+                                            {(priceInfo.isCustomerDiscount || priceInfo.isProductDiscount) && priceInfo.originalPriceWithPPN > priceInfo.discountedPriceWithPPN && (
                                                 <p className="text-xs text-slate-400 line-through">
                                                     Rp {formatPrice(priceInfo.originalPriceWithPPN)}
                                                 </p>

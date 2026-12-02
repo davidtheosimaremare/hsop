@@ -31,7 +31,9 @@ import {
     LayoutTemplate,
     Briefcase,
     ImageIcon,
-    Bell
+    Bell,
+    Tag,
+    Percent
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useState, useEffect, useCallback } from "react";
@@ -67,6 +69,8 @@ const iconMap: Record<string, any> = {
     ImageIcon,
     Bell,
     ShoppingBag,
+    Tag,
+    Percent,
 };
 
 interface MenuItem {

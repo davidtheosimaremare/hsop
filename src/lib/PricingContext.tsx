@@ -1,7 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useState } from "react";
-import { calculatePriceInfo, PriceInfo, CustomerDiscount, CategoryMapping, HidePriceRules, MarkupExemptionRule } from "@/lib/pricing";
+import { calculatePriceInfo, PriceInfo, CustomerDiscount, CategoryMapping, HidePriceRules, MarkupExemptionRule, ProductDiscountRule } from "@/lib/pricing";
 import { DiscountRule } from "@prisma/client";
 
 interface PricingContextType {
@@ -22,6 +22,7 @@ interface PricingContextType {
     hidePriceRules: HidePriceRules | null;
     userRole?: string | null;
     markupExemptions?: MarkupExemptionRule[] | null;
+    productDiscounts?: ProductDiscountRule[] | null;
 }
 
 const PricingContext = createContext<PricingContextType | null>(null);
@@ -56,6 +57,7 @@ export function usePricing() {
                     applyCategoryMarkup,
                     productSku,
                     productName,
+                    null,
                     null
                 );
             },
@@ -63,6 +65,7 @@ export function usePricing() {
             hidePriceRules: null,
             userRole: null,
             markupExemptions: null,
+            productDiscounts: null,
         };
     }
     return context;
@@ -76,6 +79,7 @@ interface PricingProviderProps {
     initialHidePriceRules?: HidePriceRules | null;
     initialUserRole?: string | null;
     initialMarkupExemptions?: MarkupExemptionRule[] | null;
+    initialProductDiscounts?: ProductDiscountRule[] | null;
 }
 
 export function PricingProvider({
@@ -86,6 +90,7 @@ export function PricingProvider({
     initialHidePriceRules = null,
     initialUserRole = null,
     initialMarkupExemptions = null,
+    initialProductDiscounts = null,
 }: PricingProviderProps) {
     const [customerDiscount] = useState<CustomerDiscount | null>(initialCustomer);
     const [categoryMappings] = useState<CategoryMapping[]>(initialMappings);
@@ -93,6 +98,7 @@ export function PricingProvider({
     const [hidePriceRules] = useState<HidePriceRules | null>(initialHidePriceRules);
     const [userRole] = useState<string | null>(initialUserRole);
     const [markupExemptions] = useState<MarkupExemptionRule[] | null>(initialMarkupExemptions);
+    const [productDiscounts] = useState<ProductDiscountRule[] | null>(initialProductDiscounts);
     const [loading] = useState(false);
 
     const getPriceInfo = (
@@ -116,7 +122,8 @@ export function PricingProvider({
             applyCategoryMarkup,
             productSku,
             productName,
-            markupExemptions
+            markupExemptions,
+            productDiscounts
         );
     };
 
@@ -132,6 +139,7 @@ export function PricingProvider({
                 hidePriceRules,
                 userRole,
                 markupExemptions,
+                productDiscounts,
             }}
         >
             {children}

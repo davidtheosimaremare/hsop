@@ -181,6 +181,7 @@ export default async function CategorySlugPage({
                             initialDiscountRules={pricingData.discountRules}
                             initialHidePriceRules={hidePriceRules as any}
                             initialMarkupExemptions={pricingData.markupExemptions}
+                            initialProductDiscounts={pricingData.productDiscounts}
                         >
                             <ProductGrid products={products} total={pagination.total} activeFiltersNode={null} />
                         </PricingProvider>

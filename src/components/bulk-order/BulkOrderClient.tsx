@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { usePricing } from "@/lib/PricingContext";
+import { findApplicableProductDiscount, applyProductDiscountToPrice, parseStringDiscount, type ProductDiscountRule } from "@/lib/pricing";
 import { exportQuotationPDF, exportQuotationExcel, QuotationExportData } from "@/lib/export-quotation";
 
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
@@ -127,7 +128,7 @@ export default function BulkOrderClient() {
     const debounceRef = useRef<NodeJS.Timeout | null>(null);
     const { addItem } = useCart();
     const router = useRouter();
-    const { getPriceInfo, isLoggedIn, customerDiscount, categoryMappings, discountRules, userRole } = usePricing();
+    const { getPriceInfo, isLoggedIn, customerDiscount, categoryMappings, discountRules, userRole, productDiscounts } = usePricing();
 
     const [isCreatingAccurateSq, setIsCreatingAccurateSq] = useState(false);
     const [nextHsqNo, setNextHsqNo] = useState<string>("");
@@ -135,7 +136,7 @@ export default function BulkOrderClient() {
     const [hideDiscountInAccurate, setHideDiscountInAccurate] = useState(false);
     const [mergeAll, setMergeAll] = useState(false);
 
-    const getItemBasePrice = (item: { price: number; category?: string | null; finalPrice?: number; sku?: string; name?: string; customPrice?: number }) => {
+    const getItemBasePrice = (item: { price: number; category?: string | null; finalPrice?: number; sku?: string; name?: string; customPrice?: number; stockStatus?: 'READY' | 'INDENT'; availableToSell?: number }) => {
         // Khusus PLC dan VSD, harga dibuat kosong & harus diisi manual oleh sales/admin (tidak memakai item.price dari db)
         if (isPlcOrVsd(item.category)) {
             if (item.customPrice !== undefined && item.customPrice !== null && !isNaN(item.customPrice) && item.customPrice > 0) {
@@ -149,6 +150,12 @@ export default function BulkOrderClient() {
             return item.customPrice;
         }
         if (userRole === 'SALES' || userRole === 'ADMIN') {
+            const effectiveStock = item.stockStatus === 'READY' ? 1 : item.stockStatus === 'INDENT' ? 0 : (item.availableToSell || 0);
+            const skuPromo = findApplicableProductDiscount(item.sku, effectiveStock, productDiscounts);
+            if (skuPromo && (skuPromo.discountType === 'FIXED_PRICE' || skuPromo.discountType === 'FIXED_AMOUNT') && skuPromo.applyMode === 'OVERRIDE') {
+                const promoCalc = applyProductDiscountToPrice(item.price, skuPromo, 1.11);
+                return Math.round(promoCalc.discountedBase);
+            }
             return Math.ceil(item.price / 1000) * 1000;
         }
         return item.finalPrice ?? item.price;
@@ -184,9 +191,20 @@ export default function BulkOrderClient() {
     const [cpIndentDisc1, setCpIndentDisc1] = useState<number>(30);
     const [cpIndentDisc2, setCpIndentDisc2] = useState<number>(37);
 
-    const getInitialSalesDiscount = (category: string | null, stockStatus: 'READY' | 'INDENT'): { d1: number; d2: number } => {
+    const getInitialSalesDiscount = (category: string | null, stockStatus: 'READY' | 'INDENT', sku?: string): { d1: number; d2: number } => {
         // Untuk kategori PLC dan VSD, diskon awal diset 0% agar harga kustom yang dimasukkan murni menjadi harga Accurate
         if (isPlcOrVsd(category)) {
+            return { d1: 0, d2: 0 };
+        }
+
+        // Cek apakah SKU memiliki aturan Diskon Produk aktif untuk kondisi stok ini
+        const skuPromo = findApplicableProductDiscount(sku, stockStatus === 'READY' ? 1 : 0, productDiscounts);
+        if (skuPromo && skuPromo.applyMode === 'OVERRIDE') {
+            if (skuPromo.discountType === 'PERCENTAGE') {
+                const tiers = parseStringDiscount(skuPromo.discountFormula || String(skuPromo.discountValue));
+                return { d1: tiers[0] || 0, d2: tiers[1] || 0 };
+            }
+            // FIXED_PRICE / FIXED_AMOUNT sudah diterapkan langsung pada basePrice
             return { d1: 0, d2: 0 };
         }
 
@@ -330,8 +348,8 @@ export default function BulkOrderClient() {
                 } else {
                     // Create new INDENT row right after the READY row
                     const readyIdx = newList.findIndex(i => i.customId === id);
-                    const indentPriceInfo = getPriceInfo(item.price, item.category, 0);
-                    const indentDiscounts = getInitialSalesDiscount(item.category, 'INDENT');
+                    const indentPriceInfo = getPriceInfo(item.price, item.category, 0, item.brand || null, false, item.sku, item.name);
+                    const indentDiscounts = getInitialSalesDiscount(item.category, 'INDENT', item.sku);
                     const isPlcVsd = isPlcOrVsd(item.category);
                     const indentItem: BulkItem = {
                         ...item,
@@ -412,7 +430,7 @@ export default function BulkOrderClient() {
             if (item.isCustom || item.customPrice !== undefined || isPlcOrVsd(item.category)) return item; // Custom products and PLC/VSD items keep their manual price
             
             const isReady = item.stockStatus === 'READY';
-            const priceInfo = getPriceInfo(item.price, item.category, isReady ? 100 : 0);
+            const priceInfo = getPriceInfo(item.price, item.category, isReady ? 100 : 0, item.brand || null, false, item.sku, item.name);
             
             const newFinal = priceInfo.discountedPriceWithPPN;
             const newOriginal = priceInfo.hasDiscount ? priceInfo.originalPriceWithPPN : undefined;
@@ -607,9 +625,9 @@ export default function BulkOrderClient() {
         const stock = Number(product.availableToSell || 0);
 
         // Ready Price (Stock > 0)
-        const readyPriceInfo = getPriceInfo(product.price, product.category, 100);
+        const readyPriceInfo = getPriceInfo(product.price, product.category, 100, product.brand || null, false, product.sku, product.name);
         // Indent Price (Stock = 0)
-        const indentPriceInfo = getPriceInfo(product.price, product.category, 0);
+        const indentPriceInfo = getPriceInfo(product.price, product.category, 0, product.brand || null, false, product.sku, product.name);
 
         setItems(prev => {
             const newItems = prev.map(item => ({ ...item }));
@@ -620,7 +638,7 @@ export default function BulkOrderClient() {
                 quantity: number,
                 pInfo: ReturnType<typeof getPriceInfo>
             ): BulkItem => {
-                const discounts = getInitialSalesDiscount(product.category, type);
+                const discounts = getInitialSalesDiscount(product.category, type, product.sku);
                 const isPlcVsd = isPlcOrVsd(product.category);
                 return {
                     ...product,
@@ -721,9 +739,9 @@ export default function BulkOrderClient() {
         const stock = Number(product.availableToSell || 0);
 
         // Ready Price (Stock > 0)
-        const readyPriceInfo = getPriceInfo(product.price, product.category, 100);
+        const readyPriceInfo = getPriceInfo(product.price, product.category, 100, product.brand || null, false, product.sku, product.name);
         // Indent Price (Stock = 0)
-        const indentPriceInfo = getPriceInfo(product.price, product.category, 0);
+        const indentPriceInfo = getPriceInfo(product.price, product.category, 0, product.brand || null, false, product.sku, product.name);
 
         setItems(prev => {
             const targetIndex = prev.findIndex(item => item.customId === targetCustomId);
@@ -734,7 +752,7 @@ export default function BulkOrderClient() {
                 quantity: number,
                 pInfo: ReturnType<typeof getPriceInfo>
             ): BulkItem => {
-                const discounts = getInitialSalesDiscount(product.category, type);
+                const discounts = getInitialSalesDiscount(product.category, type, product.sku);
                 const isPlcVsd = isPlcOrVsd(product.category);
                 return {
                     ...product,
@@ -1181,8 +1199,8 @@ export default function BulkOrderClient() {
                 if (readyIdx > -1) {
                     newItems[readyIdx] = { ...newItems[readyIdx], qty: newReadyQty };
                 } else {
-                    const readyPriceInfo = getPriceInfo(item.price, item.category, 100);
-                    const readyDiscounts = getInitialSalesDiscount(item.category, 'READY');
+                    const readyPriceInfo = getPriceInfo(item.price, item.category, 100, item.brand || null, false, item.sku, item.name);
+                    const readyDiscounts = getInitialSalesDiscount(item.category, 'READY', item.sku);
                     const isPlcVsd = isPlcOrVsd(item.category);
                     const newItem: BulkItem = {
                         ...item,
@@ -1210,8 +1228,8 @@ export default function BulkOrderClient() {
                 if (indentIdx > -1) {
                     newItems[indentIdx] = { ...newItems[indentIdx], qty: newIndentQty };
                 } else {
-                    const indentPriceInfo = getPriceInfo(item.price, item.category, 0);
-                    const indentDiscounts = getInitialSalesDiscount(item.category, 'INDENT');
+                    const indentPriceInfo = getPriceInfo(item.price, item.category, 0, item.brand || null, false, item.sku, item.name);
+                    const indentDiscounts = getInitialSalesDiscount(item.category, 'INDENT', item.sku);
                     const isPlcVsd = isPlcOrVsd(item.category);
                     const newItem: BulkItem = {
                         ...item,
@@ -2020,6 +2038,7 @@ export default function BulkOrderClient() {
                                                     onReplaceClick={(id) => setReplaceState({ isOpen: true, customId: id })}
                                                     getItemBasePrice={getItemBasePrice}
                                                     updateItemCustomPrice={updateItemCustomPrice}
+                                                    productDiscounts={productDiscounts}
                                                 />
                                             ))}
                                         </tbody>
@@ -2669,7 +2688,7 @@ export default function BulkOrderClient() {
     );
 }
 
-function SortableRow({ item, updateQty, updateQtyDirect, removeItem, onRequestDelete, isLoggedIn, userRole, updateItemDiscount, onReplaceClick, getItemBasePrice, updateItemCustomPrice }: {
+function SortableRow({ item, updateQty, updateQtyDirect, removeItem, onRequestDelete, isLoggedIn, userRole, updateItemDiscount, onReplaceClick, getItemBasePrice, updateItemCustomPrice, productDiscounts }: {
     item: BulkItem;
     updateQty: (id: string, delta: number) => void;
     updateQtyDirect: (id: string, qty: number) => void;
@@ -2679,14 +2698,17 @@ function SortableRow({ item, updateQty, updateQtyDirect, removeItem, onRequestDe
     userRole: string | null;
     updateItemDiscount: (id: string, field: 'd1' | 'd2', value: number) => void;
     onReplaceClick?: (id: string) => void;
-    getItemBasePrice: (item: { price: number; category?: string | null; finalPrice?: number; sku?: string; name?: string; customPrice?: number }) => number;
+    getItemBasePrice: (item: { price: number; category?: string | null; finalPrice?: number; sku?: string; name?: string; customPrice?: number; stockStatus?: 'READY' | 'INDENT'; availableToSell?: number }) => number;
     updateItemCustomPrice?: (id: string, newPrice: number) => void;
+    productDiscounts?: ProductDiscountRule[] | null;
 }) {
     const basePrice = getItemBasePrice(item);
     const d1 = item.salesDiscount1 || 0;
     const d2 = item.salesDiscount2 || 0;
     const combined = 1 - (1 - d1/100) * (1 - d2/100);
     const discountedPrice = basePrice - (basePrice * combined);
+    const effectiveStock = item.stockStatus === 'READY' ? 1 : item.stockStatus === 'INDENT' ? 0 : (item.availableToSell || 0);
+    const skuPromo = findApplicableProductDiscount(item.sku, effectiveStock, productDiscounts);
 
     const {
         attributes,
@@ -2734,7 +2756,7 @@ function SortableRow({ item, updateQty, updateQtyDirect, removeItem, onRequestDe
             </td>
             <td className="px-2.5 py-2.5">
                 <div className="flex flex-col gap-1">
-                    {userRole !== 'SALES' && userRole !== 'ADMIN' && isLoggedIn && item.hasDiscount && item.isCustomerDiscount && item.originalPrice && (
+                    {userRole !== 'SALES' && userRole !== 'ADMIN' && item.hasDiscount && ((isLoggedIn && item.isCustomerDiscount) || skuPromo) && item.originalPrice && (
                         <span className="text-[10px] text-gray-400 line-through leading-tight whitespace-nowrap">
                             Rp {item.originalPrice.toLocaleString("id-ID")}
                         </span>
@@ -2779,6 +2801,19 @@ function SortableRow({ item, updateQty, updateQtyDirect, removeItem, onRequestDe
                             <span className="text-[13px] font-semibold text-red-600 leading-tight whitespace-nowrap">
                                 Rp {basePrice.toLocaleString("id-ID")}
                             </span>
+                            {skuPromo && (
+                                <span
+                                    className="inline-flex items-center text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-red-50 text-red-600 border border-red-200 whitespace-nowrap"
+                                    title={`Diskon Produk aktif (${skuPromo.stockCondition === 'READY_ONLY' ? 'Ready Stock Saja' : skuPromo.stockCondition === 'INDENT_ONLY' ? 'Indent Saja' : 'Ready & Indent'})`}
+                                >
+                                    {skuPromo.badgeLabel || "Promo"}
+                                    {skuPromo.discountType === 'PERCENTAGE'
+                                        ? ` -${skuPromo.discountFormula || skuPromo.discountValue}%`
+                                        : skuPromo.discountType === 'FIXED_AMOUNT'
+                                        ? ` -Rp ${skuPromo.discountValue.toLocaleString("id-ID")}`
+                                        : ''}
+                                </span>
+                            )}
                         </div>
                     )}
                 </div>

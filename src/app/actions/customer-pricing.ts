@@ -5,8 +5,9 @@ import { getSession } from "@/lib/auth";
 import { memoryCache } from "@/lib/cache";
 
 import { DiscountRule } from "@prisma/client";
-import { MarkupExemptionRule } from "@/lib/pricing";
+import { MarkupExemptionRule, ProductDiscountRule } from "@/lib/pricing";
 import { getMarkupExemptionRules } from "@/app/actions/markup-rules";
+import { getProductDiscountRules } from "@/app/actions/product-discounts";
 
 export interface CustomerPricingData {
     customer: {
@@ -29,6 +30,7 @@ export interface CustomerPricingData {
     discountRules: DiscountRule[];
     userRole?: string;
     markupExemptions?: MarkupExemptionRule[];
+    productDiscounts?: ProductDiscountRule[];
 }
 
 /**
@@ -101,8 +103,11 @@ export async function getCustomerPricingData(): Promise<CustomerPricingData> {
             600 // 10 minutes
         );
 
-        // Get markup exemption rules (Siemens MCCB 3VJ1, etc.)
-        const markupExemptions = await getMarkupExemptionRules();
+        // Get markup exemption rules & SKU product discount rules
+        const [markupExemptions, productDiscounts] = await Promise.all([
+            getMarkupExemptionRules(),
+            getProductDiscountRules(),
+        ]);
 
         const rawRole = session?.user?.role;
         const effectiveRole = (rawRole === 'ADMIN' || session?.user?.email === 'admin@hokiindo.co.id') ? 'SALES' : rawRole;
@@ -113,6 +118,7 @@ export async function getCustomerPricingData(): Promise<CustomerPricingData> {
             discountRules,
             userRole: effectiveRole,
             markupExemptions,
+            productDiscounts,
         };
     } catch (error) {
         console.error("Failed to get customer pricing data:", error);
@@ -121,6 +127,7 @@ export async function getCustomerPricingData(): Promise<CustomerPricingData> {
             categoryMappings: [],
             discountRules: [],
             markupExemptions: [],
+            productDiscounts: [],
         };
     }
 }
@@ -163,14 +170,18 @@ export async function getCustomerPricingDataById(customerId: string): Promise<Cu
         // Get discount rules
         const discountRules = await db.discountRule.findMany();
 
-        // Get markup exemption rules
-        const markupExemptions = await getMarkupExemptionRules();
+        // Get markup exemption rules & SKU product discounts
+        const [markupExemptions, productDiscounts] = await Promise.all([
+            getMarkupExemptionRules(),
+            getProductDiscountRules(),
+        ]);
 
         return {
             customer,
             categoryMappings: mappings,
             discountRules,
             markupExemptions,
+            productDiscounts,
         };
     } catch (error) {
         console.error("Failed to get customer pricing data by ID:", error);
@@ -179,6 +190,7 @@ export async function getCustomerPricingDataById(customerId: string): Promise<Cu
             categoryMappings: [],
             discountRules: [],
             markupExemptions: [],
+            productDiscounts: [],
         };
     }
 }

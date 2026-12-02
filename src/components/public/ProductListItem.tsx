@@ -43,9 +43,14 @@ export default function ProductListItem({ product }: ProductListItemProps) {
             sku: product.sku,
             name: product.name,
             brand: product.brand || '',
-            price: product.price,
+            price: priceInfo.discountedPriceWithPPN,
+            originalPrice: priceInfo.originalPriceWithPPN,
             image: product.image,
-            availableToSell: product.availableToSell
+            availableToSell: product.availableToSell,
+            discountStr: priceInfo.discountStr,
+            isCustomerDiscount: priceInfo.isCustomerDiscount,
+            basePrice: product.price,
+            category: (product as any).category || null
         }, 1);
 
         setIsAdded(true);
@@ -84,7 +89,7 @@ export default function ProductListItem({ product }: ProductListItemProps) {
                     <p className="text-xs text-gray-400 mt-0.5">SKU: {product.sku}</p>
 
                     {/* Stock Badge */}
-                    <div className="mt-1">
+                    <div className="mt-1 flex items-center gap-1.5 flex-wrap">
                         {product.availableToSell > 0 ? (
                             <span className="text-[10px] px-2 py-0.5 rounded-full bg-green-50 text-green-600 border border-green-200">
                                 Stock: {product.availableToSell} Unit
@@ -92,6 +97,12 @@ export default function ProductListItem({ product }: ProductListItemProps) {
                         ) : (
                             <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
                                 Indent
+                            </span>
+                        )}
+                        {!priceInfo.isHidden && priceInfo.isProductDiscount && (
+                            <span className="text-[10px] px-2 py-0.5 rounded-full bg-red-600 text-white font-bold">
+                                {priceInfo.productDiscountLabel || "Promo"}
+                                {priceInfo.savingsPercent && priceInfo.savingsPercent > 0 ? ` -${priceInfo.savingsPercent}%` : ""}
                             </span>
                         )}
                     </div>
@@ -118,7 +129,7 @@ export default function ProductListItem({ product }: ProductListItemProps) {
                             <div className="flex flex-col text-right ml-auto">
                                 {priceInfo.hasDiscount ? (
                                     <>
-                                        {priceInfo.isCustomerDiscount && (
+                                        {(priceInfo.isCustomerDiscount || priceInfo.isProductDiscount) && priceInfo.originalPriceWithPPN > priceInfo.discountedPriceWithPPN && (
                                             <p className="text-[10px] text-gray-400 line-through">
                                                 Rp {formatPrice(priceInfo.originalPriceWithPPN)}
                                             </p>

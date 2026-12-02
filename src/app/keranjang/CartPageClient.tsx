@@ -31,6 +31,7 @@ export default function CartPageClient({ pricingData, hidePriceRules }: { pricin
             initialDiscountRules={pricingData?.discountRules || []}
             initialHidePriceRules={hidePriceRules}
             initialMarkupExemptions={pricingData?.markupExemptions}
+            initialProductDiscounts={pricingData?.productDiscounts}
         >
             <CartInner />
         </PricingProvider>
@@ -117,6 +118,9 @@ function CartInner() {
         let displayOriginalPrice = item.originalPrice;
         let displayDiscountStr = item.discountStr;
         let displayIsCustomerDiscount = item.isCustomerDiscount;
+        let displayIsProductDiscount = false;
+        let displayProductDiscountLabel: string | null = null;
+        let displaySavingsPercent = 0;
         let itemSubtotal = item.price * item.quantity;
 
         // Ready and Indent portions for calculation
@@ -128,18 +132,25 @@ function CartInner() {
             displayOriginalPrice = readyPriceInfo.originalPriceWithPPN;
             displayDiscountStr = readyPriceInfo.discountStr;
             displayIsCustomerDiscount = readyPriceInfo.isCustomerDiscount;
+            displayIsProductDiscount = !!readyPriceInfo.isProductDiscount;
+            displayProductDiscountLabel = readyPriceInfo.productDiscountLabel || null;
+            displaySavingsPercent = readyPriceInfo.savingsPercent || 0;
             itemSubtotal = displayPrice * item.quantity;
         } else if (item.stockStatus === 'INDENT') {
             displayPrice = indentPriceInfo.discountedPriceWithPPN;
             displayOriginalPrice = indentPriceInfo.originalPriceWithPPN;
             displayDiscountStr = indentPriceInfo.discountStr;
             displayIsCustomerDiscount = indentPriceInfo.isCustomerDiscount;
+            displayIsProductDiscount = !!indentPriceInfo.isProductDiscount;
+            displayProductDiscountLabel = indentPriceInfo.productDiscountLabel || null;
+            displaySavingsPercent = indentPriceInfo.savingsPercent || 0;
             itemSubtotal = displayPrice * item.quantity;
         } else if (isSplit) {
             const readySubtotal = readyPriceInfo.discountedPriceWithPPN * readyQty;
             const indentSubtotal = indentPriceInfo.discountedPriceWithPPN * indentQty;
             itemSubtotal = readySubtotal + indentSubtotal;
             displayPrice = readyPriceInfo.discountedPriceWithPPN; // fallback/primary
+            displayIsProductDiscount = !!(readyPriceInfo.isProductDiscount || indentPriceInfo.isProductDiscount);
         } else {
             // Unsplit general item
             const isReady = availableToSell > 0;
@@ -148,6 +159,9 @@ function CartInner() {
             displayOriginalPrice = pInfo.originalPriceWithPPN;
             displayDiscountStr = pInfo.discountStr;
             displayIsCustomerDiscount = pInfo.isCustomerDiscount;
+            displayIsProductDiscount = !!pInfo.isProductDiscount;
+            displayProductDiscountLabel = pInfo.productDiscountLabel || null;
+            displaySavingsPercent = pInfo.savingsPercent || 0;
             itemSubtotal = displayPrice * item.quantity;
         }
 
@@ -165,6 +179,9 @@ function CartInner() {
             displayOriginalPrice,
             displayDiscountStr,
             displayIsCustomerDiscount,
+            displayIsProductDiscount,
+            displayProductDiscountLabel,
+            displaySavingsPercent,
             itemSubtotal
         };
     });
@@ -405,18 +422,34 @@ function CartInner() {
                                                             </p>
                                                             {/* Split Breakdown Details */}
                                                             <div className="text-[10px] text-slate-500 font-semibold space-y-0.5 bg-slate-50/50 p-1.5 rounded-lg border border-slate-100 max-w-sm">
-                                                                <div className="flex justify-between gap-4">
-                                                                    <span>• {item.readyQty} Unit Ready Stock:</span>
-                                                                    <span className="font-bold text-slate-700">
-                                                                        {item.readyPriceInfo.isHidden ? "Hubungi Sales" : `Rp ${formatPrice(item.readyPriceInfo.discountedPriceWithPPN)} / Unit`}
-                                                                    </span>
-                                                                </div>
-                                                                <div className="flex justify-between gap-4">
-                                                                    <span>• {item.indentQty} Unit Indent:</span>
-                                                                    <span className="font-bold text-slate-700">
-                                                                        {item.indentPriceInfo.isHidden ? "Hubungi Sales" : `Rp ${formatPrice(item.indentPriceInfo.discountedPriceWithPPN)} / Unit`}
-                                                                    </span>
-                                                                </div>
+                                                                    <div className="flex justify-between gap-4">
+                                                                        <span>
+                                                                            • {item.readyQty} Unit Ready Stock
+                                                                            {item.readyPriceInfo.isProductDiscount && (
+                                                                                <span className="ml-1 text-[9px] font-extrabold bg-red-100 text-red-600 px-1 py-0.2 rounded">
+                                                                                    {item.readyPriceInfo.productDiscountLabel || "Promo"}
+                                                                                </span>
+                                                                            )}
+                                                                            :
+                                                                        </span>
+                                                                        <span className="font-bold text-slate-700">
+                                                                            {item.readyPriceInfo.isHidden ? "Hubungi Sales" : `Rp ${formatPrice(item.readyPriceInfo.discountedPriceWithPPN)} / Unit`}
+                                                                        </span>
+                                                                    </div>
+                                                                    <div className="flex justify-between gap-4">
+                                                                        <span>
+                                                                            • {item.indentQty} Unit Indent
+                                                                            {item.indentPriceInfo.isProductDiscount && (
+                                                                                <span className="ml-1 text-[9px] font-extrabold bg-red-100 text-red-600 px-1 py-0.2 rounded">
+                                                                                    {item.indentPriceInfo.productDiscountLabel || "Promo"}
+                                                                                </span>
+                                                                            )}
+                                                                            :
+                                                                        </span>
+                                                                        <span className="font-bold text-slate-700">
+                                                                            {item.indentPriceInfo.isHidden ? "Hubungi Sales" : `Rp ${formatPrice(item.indentPriceInfo.discountedPriceWithPPN)} / Unit`}
+                                                                        </span>
+                                                                    </div>
                                                             </div>
                                                         </div>
                                                     ) : (
@@ -427,10 +460,18 @@ function CartInner() {
                                                                 </p>
                                                             ) : (
                                                                 <>
-                                                                    {item.displayIsCustomerDiscount && item.displayOriginalPrice && item.displayOriginalPrice > item.displayPrice && (
-                                                                        <span className="text-[10px] text-slate-400 line-through font-semibold block">
-                                                                            Rp {formatPrice(item.displayOriginalPrice)}
-                                                                        </span>
+                                                                    {(item.displayIsCustomerDiscount || item.displayIsProductDiscount) && item.displayOriginalPrice && item.displayOriginalPrice > item.displayPrice && (
+                                                                        <div className="flex items-center gap-1.5">
+                                                                            <span className="text-[10px] text-slate-400 line-through font-semibold">
+                                                                                Rp {formatPrice(item.displayOriginalPrice)}
+                                                                            </span>
+                                                                            {item.displayIsProductDiscount && (
+                                                                                <span className="text-[9px] font-extrabold bg-red-600 text-white px-1.5 py-0.2 rounded">
+                                                                                    {item.displayProductDiscountLabel || "Promo"}
+                                                                                    {item.displaySavingsPercent > 0 ? ` -${item.displaySavingsPercent}%` : ""}
+                                                                                </span>
+                                                                            )}
+                                                                        </div>
                                                                     )}
                                                                     <p className="text-xs md:text-sm font-extrabold text-red-600 tracking-tight">
                                                                         Rp {formatPrice(item.displayPrice)}

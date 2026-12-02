@@ -386,6 +386,7 @@ export default async function SearchPage({
                                      initialDiscountRules={pricingData.discountRules}
                                      initialHidePriceRules={hidePriceRules as any}
                                      initialMarkupExemptions={pricingData.markupExemptions}
+                                     initialProductDiscounts={pricingData.productDiscounts}
                                  >
                                      <ProductGrid products={products} total={pagination.total} activeFiltersNode={activeFiltersNode} />
                                  </PricingProvider>

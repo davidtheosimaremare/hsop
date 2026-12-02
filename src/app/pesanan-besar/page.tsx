@@ -33,6 +33,7 @@ export default async function BulkOrderPage() {
                         initialHidePriceRules={hidePriceRules as any}
                         initialUserRole={pricingData.userRole || null}
                         initialMarkupExemptions={pricingData.markupExemptions}
+                        initialProductDiscounts={pricingData.productDiscounts}
                     >
                         <BulkOrderClient />
                     </PricingProvider>

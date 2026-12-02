@@ -232,6 +232,7 @@ async function ProductContentWrapper({ product }: { product: any }) {
             initialDiscountRules={pricingData.discountRules}
             initialHidePriceRules={hidePriceRules as any}
             initialMarkupExemptions={pricingData.markupExemptions}
+            initialProductDiscounts={pricingData.productDiscounts}
         >
             <ProductDetailClient 
                 product={product} 

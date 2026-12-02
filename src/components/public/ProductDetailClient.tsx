@@ -332,10 +332,18 @@ export default function ProductDetailClient({ product, relatedProducts, whatsapp
                         {readyPriceInfo.isHidden ? null : product.availableToSell > 0 ? (
                             readyPriceInfo.hasDiscount ? (
                                 <div className="flex flex-col">
-                                    {readyPriceInfo.isCustomerDiscount && (
-                                        <span className="text-sm text-slate-400 line-through font-semibold mb-1">
-                                            Rp {formatPrice(readyPriceInfo.originalPriceWithPPN)}
-                                        </span>
+                                    {(readyPriceInfo.isCustomerDiscount || readyPriceInfo.isProductDiscount) && (
+                                        <div className="flex items-center gap-2 mb-1 flex-wrap">
+                                            <span className="text-sm text-slate-400 line-through font-semibold">
+                                                Rp {formatPrice(readyPriceInfo.originalPriceWithPPN)}
+                                            </span>
+                                            {readyPriceInfo.isProductDiscount && (
+                                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-red-600 text-white text-[10px] font-extrabold uppercase tracking-wide">
+                                                    {readyPriceInfo.productDiscountLabel || "Promo"}
+                                                    {readyPriceInfo.savingsPercent && readyPriceInfo.savingsPercent > 0 ? ` -${readyPriceInfo.savingsPercent}%` : ""}
+                                                </span>
+                                            )}
+                                        </div>
                                     )}
                                     <p className="text-2xl font-extrabold text-red-600 tracking-tight">
                                         Rp {formatPrice(readyPriceInfo.discountedPriceWithPPN)}
@@ -349,10 +357,18 @@ export default function ProductDetailClient({ product, relatedProducts, whatsapp
                         ) : (
                             indentPriceInfo.hasDiscount ? (
                                 <div className="flex flex-col">
-                                    {indentPriceInfo.isCustomerDiscount && (
-                                        <span className="text-sm text-slate-400 line-through font-semibold mb-1">
-                                            Rp {formatPrice(indentPriceInfo.originalPriceWithPPN)}
-                                        </span>
+                                    {(indentPriceInfo.isCustomerDiscount || indentPriceInfo.isProductDiscount) && (
+                                        <div className="flex items-center gap-2 mb-1 flex-wrap">
+                                            <span className="text-sm text-slate-400 line-through font-semibold">
+                                                Rp {formatPrice(indentPriceInfo.originalPriceWithPPN)}
+                                            </span>
+                                            {indentPriceInfo.isProductDiscount && (
+                                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-red-600 text-white text-[10px] font-extrabold uppercase tracking-wide">
+                                                    {indentPriceInfo.productDiscountLabel || "Promo"}
+                                                    {indentPriceInfo.savingsPercent && indentPriceInfo.savingsPercent > 0 ? ` -${indentPriceInfo.savingsPercent}%` : ""}
+                                                </span>
+                                            )}
+                                        </div>
                                     )}
                                     <p className="text-2xl font-extrabold text-red-600 tracking-tight">
                                         Rp {formatPrice(indentPriceInfo.discountedPriceWithPPN)}
@@ -383,6 +399,11 @@ export default function ProductDetailClient({ product, relatedProducts, whatsapp
                             <Check className="w-3.5 h-3.5" />
                             Termasuk PPN 11%
                         </span>
+                        {product.availableToSell > 0 && readyPriceInfo.isProductDiscount && readyPriceInfo.productDiscountStockCondition === "READY_ONLY" && (
+                            <span className="text-[11px] px-3 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 font-bold tracking-wide flex items-center gap-1.5 shadow-2xs select-none">
+                                Promo Khusus Ready Stock
+                            </span>
+                        )}
                     </div>
 
                     {/* Premium Maron-firm Outline PDF Datasheet CTA to stand out as a document and have distinct look */}
@@ -681,6 +702,12 @@ export default function ProductDetailClient({ product, relatedProducts, whatsapp
                                         
                                         {/* Product Image */}
                                         <div className="aspect-square bg-slate-50/30 relative p-3 transition-transform duration-500 group-hover:scale-102">
+                                            {!relPriceInfo.isHidden && relPriceInfo.isProductDiscount && (
+                                                <span className="absolute top-2.5 left-2.5 z-10 inline-flex items-center px-2 py-0.5 rounded-lg bg-red-600 text-white text-[9px] font-extrabold shadow-xs">
+                                                    {relPriceInfo.productDiscountLabel || "Promo"}
+                                                    {relPriceInfo.savingsPercent && relPriceInfo.savingsPercent > 0 ? ` -${relPriceInfo.savingsPercent}%` : ""}
+                                                </span>
+                                            )}
                                             {relProduct.image ? (
                                                 <Image
                                                     src={relProduct.image}
@@ -709,7 +736,7 @@ export default function ProductDetailClient({ product, relatedProducts, whatsapp
                                             <div className="mt-auto mb-3">
                                                 {relPriceInfo.hasDiscount ? (
                                                     <div className="flex flex-col">
-                                                        {relPriceInfo.isCustomerDiscount && (
+                                                        {(relPriceInfo.isCustomerDiscount || relPriceInfo.isProductDiscount) && relPriceInfo.originalPriceWithPPN > relPriceInfo.discountedPriceWithPPN && (
                                                             <span className="text-[10px] text-slate-400 line-through font-semibold">
                                                                 Rp {formatPrice(relPriceInfo.originalPriceWithPPN)}
                                                             </span>

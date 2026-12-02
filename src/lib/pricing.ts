@@ -19,6 +19,30 @@ export interface HidePriceRules {
     contactPhone: string;
 }
 
+export type ProductDiscountType = "PERCENTAGE" | "FIXED_AMOUNT" | "FIXED_PRICE";
+export type ProductDiscountStockCondition = "READY_ONLY" | "ALL" | "INDENT_ONLY";
+export type ProductDiscountApplyMode = "OVERRIDE" | "BEST_PRICE" | "STACK";
+
+export interface ProductDiscountRule {
+    id: string;
+    sku: string;
+    discountType: ProductDiscountType;
+    discountValue: number;
+    discountFormula?: string; // e.g. "10+5" for tiered percentage discounts
+    priceIncludesPPN?: boolean; // Applies to FIXED_AMOUNT / FIXED_PRICE
+    stockCondition: ProductDiscountStockCondition;
+    applyMode: ProductDiscountApplyMode;
+    badgeLabel?: string;
+    startDate?: string | null; // "YYYY-MM-DD"
+    endDate?: string | null;   // "YYYY-MM-DD"
+    isActive: boolean;
+    note?: string;
+    createdAt: string;
+    updatedAt: string;
+}
+
+export type ProductDiscountStatus = "ACTIVE" | "SCHEDULED" | "EXPIRED" | "INACTIVE";
+
 export interface PriceInfo {
     originalPrice: number;
     originalPriceWithPPN: number;
@@ -26,6 +50,11 @@ export interface PriceInfo {
     discountedPriceWithPPN: number;
     hasDiscount: boolean;
     isCustomerDiscount: boolean;
+    isProductDiscount?: boolean;
+    productDiscountLabel?: string | null;
+    productDiscountRule?: ProductDiscountRule | null;
+    productDiscountStockCondition?: ProductDiscountStockCondition | null;
+    savingsPercent?: number;
     discounts: number[];
     discountStr?: string;
     ruleName: string | null;
@@ -147,9 +176,186 @@ export function isProductExemptFromMarkup(
 }
 
 // Parse string discount like "10+5" into [10, 5]
-function parseStringDiscount(disc: string): number[] {
+export function parseStringDiscount(disc: string): number[] {
     if (!disc || disc === "0") return [];
-    return disc.split('+').map(d => parseFloat(d)).filter(d => !isNaN(d) && d > 0);
+    return disc.split('+').map(d => parseFloat(d.trim())).filter(d => !isNaN(d) && d > 0 && d <= 100);
+}
+
+/**
+ * Compute combined percentage from tiered discounts, e.g. "10+5" => 14.5
+ */
+export function computeCombinedDiscountPercent(disc: string | number): number {
+    if (typeof disc === "number") return Math.max(0, Math.min(100, disc));
+    const parts = parseStringDiscount(disc);
+    if (parts.length === 0) return 0;
+    let remaining = 1;
+    for (const p of parts) {
+        remaining *= (1 - p / 100);
+    }
+    return parseFloat(((1 - remaining) * 100).toFixed(2));
+}
+
+/**
+ * Get current date string in Asia/Jakarta timezone as "YYYY-MM-DD"
+ */
+export function getJakartaDateString(date: Date = new Date()): string {
+    return new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Jakarta",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+    }).format(date);
+}
+
+/**
+ * Evaluate current lifecycle status of a ProductDiscountRule
+ */
+export function getProductDiscountStatus(
+    rule: ProductDiscountRule,
+    todayJakarta: string = getJakartaDateString()
+): ProductDiscountStatus {
+    if (!rule.isActive) return "INACTIVE";
+    if (rule.startDate && rule.startDate.trim() && todayJakarta < rule.startDate.trim()) {
+        return "SCHEDULED";
+    }
+    if (rule.endDate && rule.endDate.trim() && todayJakarta > rule.endDate.trim()) {
+        return "EXPIRED";
+    }
+    return "ACTIVE";
+}
+
+/**
+ * Check if a ProductDiscountRule applies to a given stock availability
+ */
+export function matchesProductDiscountStock(
+    rule: ProductDiscountRule,
+    availableToSell: number
+): boolean {
+    const isReady = (availableToSell || 0) > 0;
+    if (rule.stockCondition === "READY_ONLY") return isReady;
+    if (rule.stockCondition === "INDENT_ONLY") return !isReady;
+    return true; // "ALL"
+}
+
+/**
+ * Find the active matching ProductDiscountRule for a given SKU and stock availability
+ */
+export function findApplicableProductDiscount(
+    sku?: string | null,
+    availableToSell: number = 0,
+    productDiscounts?: ProductDiscountRule[] | null,
+    todayJakarta: string = getJakartaDateString()
+): ProductDiscountRule | null {
+    if (!sku || !productDiscounts || productDiscounts.length === 0) return null;
+    const normalizedSku = sku.trim().toUpperCase();
+    if (!normalizedSku) return null;
+
+    for (const rule of productDiscounts) {
+        if (rule.sku.trim().toUpperCase() !== normalizedSku) continue;
+        if (getProductDiscountStatus(rule, todayJakarta) !== "ACTIVE") continue;
+        if (!matchesProductDiscountStock(rule, availableToSell)) continue;
+        return rule;
+    }
+    return null;
+}
+
+function toPriceWithPPN(basePrice: number, ppnRate: number = 1.11): number {
+    if (basePrice <= 0) return 0;
+    const withPpn = Number((basePrice * ppnRate).toFixed(2));
+    return Math.ceil(withPpn / 1000) * 1000;
+}
+
+/**
+ * Compute discounted base (DPP) and PPN-inclusive price from a single ProductDiscountRule applied on inputBasePrice
+ */
+export function applyProductDiscountToPrice(
+    inputBasePrice: number,
+    rule: ProductDiscountRule,
+    ppnRate: number = 1.11
+): { discountedBase: number; discountedWithPPN: number; appliedPercents: number[]; appliedDiscountStr?: string } {
+    const inputWithPPN = toPriceWithPPN(inputBasePrice, ppnRate);
+
+    if (inputBasePrice <= 0) {
+        return { discountedBase: 0, discountedWithPPN: 0, appliedPercents: [] };
+    }
+
+    if (rule.discountType === "PERCENTAGE") {
+        const formula = rule.discountFormula?.trim() || String(rule.discountValue || 0);
+        const pcts = parseStringDiscount(formula);
+        if (pcts.length === 0) {
+            return { discountedBase: inputBasePrice, discountedWithPPN: inputWithPPN, appliedPercents: [] };
+        }
+        let result = inputBasePrice;
+        for (const p of pcts) {
+            result = result * (1 - p / 100);
+        }
+        const discountedBase = Math.max(0, result);
+        const discountedWithPPN = toPriceWithPPN(discountedBase, ppnRate);
+        return {
+            discountedBase,
+            discountedWithPPN,
+            appliedPercents: pcts,
+            appliedDiscountStr: pcts.join("+"),
+        };
+    }
+
+    if (rule.discountType === "FIXED_AMOUNT") {
+        const cut = Math.max(0, rule.discountValue || 0);
+        if (cut <= 0) {
+            return { discountedBase: inputBasePrice, discountedWithPPN: inputWithPPN, appliedPercents: [] };
+        }
+        if (rule.priceIncludesPPN) {
+            const targetWithPPN = Math.max(0, Math.round(inputWithPPN - cut));
+            const discountedBase = targetWithPPN / ppnRate;
+            const pct = inputWithPPN > 0 ? parseFloat((((inputWithPPN - targetWithPPN) / inputWithPPN) * 100).toFixed(2)) : 0;
+            return {
+                discountedBase,
+                discountedWithPPN: targetWithPPN,
+                appliedPercents: pct > 0 ? [pct] : [],
+                appliedDiscountStr: pct > 0 ? `${pct}` : undefined,
+            };
+        }
+        const discountedBase = Math.max(0, inputBasePrice - cut);
+        const discountedWithPPN = toPriceWithPPN(discountedBase, ppnRate);
+        const pct = inputBasePrice > 0 ? parseFloat((((inputBasePrice - discountedBase) / inputBasePrice) * 100).toFixed(2)) : 0;
+        return {
+            discountedBase,
+            discountedWithPPN,
+            appliedPercents: pct > 0 ? [pct] : [],
+            appliedDiscountStr: pct > 0 ? `${pct}` : undefined,
+        };
+    }
+
+    // FIXED_PRICE (Harga Promo Langsung)
+    const promoVal = Math.max(0, rule.discountValue || 0);
+    if (promoVal <= 0) {
+        return { discountedBase: inputBasePrice, discountedWithPPN: inputWithPPN, appliedPercents: [] };
+    }
+    if (rule.priceIncludesPPN) {
+        // Guard: never increase price above normal price
+        const targetWithPPN = Math.min(inputWithPPN, Math.round(promoVal));
+        const discountedBase = targetWithPPN < inputWithPPN ? targetWithPPN / ppnRate : inputBasePrice;
+        const pct = inputWithPPN > 0 && targetWithPPN < inputWithPPN
+            ? parseFloat((((inputWithPPN - targetWithPPN) / inputWithPPN) * 100).toFixed(2))
+            : 0;
+        return {
+            discountedBase,
+            discountedWithPPN: targetWithPPN,
+            appliedPercents: pct > 0 ? [pct] : [],
+            appliedDiscountStr: pct > 0 ? `${pct}` : undefined,
+        };
+    }
+    const discountedBase = Math.min(inputBasePrice, promoVal);
+    const discountedWithPPN = toPriceWithPPN(discountedBase, ppnRate);
+    const pct = inputBasePrice > 0 && discountedBase < inputBasePrice
+        ? parseFloat((((inputBasePrice - discountedBase) / inputBasePrice) * 100).toFixed(2))
+        : 0;
+    return {
+        discountedBase,
+        discountedWithPPN,
+        appliedPercents: pct > 0 ? [pct] : [],
+        appliedDiscountStr: pct > 0 ? `${pct}` : undefined,
+    };
 }
 
 /**
@@ -178,9 +384,10 @@ export function calculatePriceInfo(
     productBrand: string | null = null,
     hidePriceRules: HidePriceRules | null = null,
     _applyCategoryMarkup: boolean = false,
-    _productSku?: string | null,
+    productSku?: string | null,
     _productName?: string | null,
-    _markupExemptions?: MarkupExemptionRule[] | null
+    _markupExemptions?: MarkupExemptionRule[] | null,
+    productDiscounts?: ProductDiscountRule[] | null
 ): PriceInfo {
     const PPN = 1.11;
     let discounts: number[] = [];
@@ -201,24 +408,19 @@ export function calculatePriceInfo(
 
     // Gunakan harga asli langsung dari Accurate (termasuk SPA), tanpa tambahan markup 4.545%
     const basePrice = productPrice;
+    const originalPriceWithPPN = toPriceWithPPN(basePrice, PPN);
     const isMarkedUp = false;
     const markupPercent = 0;
     const isExempt = false;
 
     // 1. Logic Customer Discount (Priority 1)
     if (customer) {
-        // ... (Legacy logic implementation, simplified for now or need to check usage)
-        // If customer has specific discounts logic, implement here.
-        // For now, let's assume if customer is logged in, we use their specific discounts.
-        // If customer has general discounts:
         if (customer.discount1 > 0 || customer.discount2 > 0) {
             if (customer.discount1 > 0) discounts.push(customer.discount1);
             if (customer.discount2 > 0) discounts.push(customer.discount2);
             ruleName = "Customer Discount";
         }
 
-        // Check for specific category discounts (LP, CP, Lighting)
-        // 1. Find the mapping for this product category
         const mapping = productCategory ? categoryMappings.find(
             (m) => m.categoryName.trim().toLowerCase() === productCategory.trim().toLowerCase()
         ) : undefined;
@@ -246,13 +448,11 @@ export function calculatePriceInfo(
 
     // 2. Logic Default Discount (Priority 2 - Only if no customer discount applied)
     if (discounts.length === 0 && productCategory) {
-        // Find mapping
         const mapping = categoryMappings.find(
             (m) => m.categoryName.trim().toLowerCase() === productCategory.trim().toLowerCase()
         );
 
         if (mapping) {
-            // Find rule for this discount type
             const rule = discountRules.find(r => r.categoryGroup === mapping.discountType);
 
             if (rule) {
@@ -277,22 +477,92 @@ export function calculatePriceInfo(
     for (const d of discounts) {
         finalPrice = finalPrice * (1 - d / 100);
     }
+    let finalPriceWithPPN = toPriceWithPPN(finalPrice, PPN);
+    let isCustomerDiscount = !!(ruleName && ruleName.toLowerCase().includes("customer"));
+    let discountStr: string | undefined = discounts.length > 0 ? discounts.join("+") : undefined;
 
-    let discountStr: string | undefined = undefined;
-    if (discounts.length > 0) {
-        // Find if any string rules were applied, if we didn't store the exact string, we can format it from the array
-        // However, we can also extract it from specificDiscountStr / rule.stockDiscount
-        // Actually, we can just join the discounts array into a string. e.g. [30, 24] -> "30+24"
-        discountStr = discounts.join("+");
+    // 3. Logic Product SKU Discount (Diskon Produk Spesifik SKU)
+    let isProductDiscount = false;
+    let appliedProductRule: ProductDiscountRule | null = null;
+    let productDiscountLabel: string | null = null;
+
+    const matchedSkuRule = findApplicableProductDiscount(productSku, availableToSell, productDiscounts);
+    if (matchedSkuRule && basePrice > 0) {
+        const applyMode: ProductDiscountApplyMode = matchedSkuRule.applyMode || "OVERRIDE";
+
+        if (applyMode === "STACK") {
+            if (matchedSkuRule.discountType === "FIXED_PRICE") {
+                const direct = applyProductDiscountToPrice(basePrice, matchedSkuRule, PPN);
+                if (direct.discountedBase < finalPrice || direct.discountedWithPPN < finalPriceWithPPN) {
+                    finalPrice = direct.discountedBase;
+                    finalPriceWithPPN = direct.discountedWithPPN;
+                    isProductDiscount = true;
+                    appliedProductRule = matchedSkuRule;
+                    productDiscountLabel = matchedSkuRule.badgeLabel?.trim() || "Promo";
+                    ruleName = productDiscountLabel;
+                    discounts = direct.appliedPercents;
+                    discountStr = direct.appliedDiscountStr;
+                }
+            } else {
+                const stacked = applyProductDiscountToPrice(finalPrice, matchedSkuRule, PPN);
+                if (stacked.discountedBase < finalPrice || stacked.discountedWithPPN < finalPriceWithPPN) {
+                    finalPrice = stacked.discountedBase;
+                    finalPriceWithPPN = stacked.discountedWithPPN;
+                    isProductDiscount = true;
+                    appliedProductRule = matchedSkuRule;
+                    productDiscountLabel = matchedSkuRule.badgeLabel?.trim() || "Promo";
+                    if (matchedSkuRule.discountType === "PERCENTAGE") {
+                        discounts = [...discounts, ...stacked.appliedPercents];
+                        discountStr = discounts.join("+");
+                    } else {
+                        const combinedPct = basePrice > 0
+                            ? parseFloat((((basePrice - finalPrice) / basePrice) * 100).toFixed(2))
+                            : 0;
+                        discounts = combinedPct > 0 ? [combinedPct] : discounts;
+                        discountStr = combinedPct > 0 ? `${combinedPct}` : discountStr;
+                    }
+                    ruleName = ruleName ? `${ruleName} + ${productDiscountLabel}` : productDiscountLabel;
+                }
+            }
+        } else {
+            // OVERRIDE or BEST_PRICE
+            const promo = applyProductDiscountToPrice(basePrice, matchedSkuRule, PPN);
+            const isActuallyDiscounted = promo.discountedBase < basePrice || promo.discountedWithPPN < originalPriceWithPPN;
+            const shouldApply =
+                isActuallyDiscounted &&
+                (applyMode === "OVERRIDE" || promo.discountedBase < finalPrice || promo.discountedWithPPN < finalPriceWithPPN);
+
+            if (shouldApply) {
+                finalPrice = promo.discountedBase;
+                finalPriceWithPPN = promo.discountedWithPPN;
+                isProductDiscount = true;
+                isCustomerDiscount = false;
+                appliedProductRule = matchedSkuRule;
+                productDiscountLabel = matchedSkuRule.badgeLabel?.trim() || "Promo";
+                discounts = promo.appliedPercents;
+                discountStr = promo.appliedDiscountStr;
+                ruleName = productDiscountLabel;
+            }
+        }
     }
+
+    const hasDiscount = (discounts.length > 0 || isProductDiscount) && (finalPrice < basePrice || finalPriceWithPPN < originalPriceWithPPN);
+    const savingsPercent = hasDiscount && originalPriceWithPPN > 0
+        ? Math.round(((originalPriceWithPPN - finalPriceWithPPN) / originalPriceWithPPN) * 100)
+        : 0;
 
     return {
         originalPrice: basePrice,
-        originalPriceWithPPN: Math.ceil((basePrice * PPN) / 1000) * 1000,
+        originalPriceWithPPN,
         discountedPrice: finalPrice,
-        discountedPriceWithPPN: Math.ceil((finalPrice * PPN) / 1000) * 1000,
-        hasDiscount: discounts.length > 0,
-        isCustomerDiscount: !!(ruleName && ruleName.toLowerCase().includes("customer")),
+        discountedPriceWithPPN: finalPriceWithPPN,
+        hasDiscount,
+        isCustomerDiscount,
+        isProductDiscount,
+        productDiscountLabel,
+        productDiscountRule: appliedProductRule,
+        productDiscountStockCondition: appliedProductRule?.stockCondition || null,
+        savingsPercent,
         discounts,
         discountStr,
         ruleName,
