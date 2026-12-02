@@ -13,7 +13,6 @@ import { Input } from "@/components/ui/input";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { usePricing } from "@/lib/PricingContext";
-import { getCategoryMarkedUpPrice, CategoryMapping } from "@/lib/pricing";
 import { exportQuotationPDF, exportQuotationExcel, QuotationExportData } from "@/lib/export-quotation";
 
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
@@ -59,7 +58,6 @@ interface BulkItem extends BulkOrderProduct {
     isNotFound?: boolean;
     salesDiscount1?: number;
     salesDiscount2?: number;
-    applyMarkup?: boolean;
     customPrice?: number;
 }
 
@@ -136,9 +134,8 @@ export default function BulkOrderClient() {
     const [isSyncingHsq, setIsSyncingHsq] = useState(false);
     const [hideDiscountInAccurate, setHideDiscountInAccurate] = useState(false);
     const [mergeAll, setMergeAll] = useState(false);
-    const [applyPriceMarkup, setApplyPriceMarkup] = useState<boolean>(true);
 
-    const getItemBasePrice = (item: { price: number; category?: string | null; finalPrice?: number; sku?: string; name?: string; applyMarkup?: boolean; customPrice?: number }) => {
+    const getItemBasePrice = (item: { price: number; category?: string | null; finalPrice?: number; sku?: string; name?: string; customPrice?: number }) => {
         // Khusus PLC dan VSD, harga dibuat kosong & harus diisi manual oleh sales/admin (tidak memakai item.price dari db)
         if (isPlcOrVsd(item.category)) {
             if (item.customPrice !== undefined && item.customPrice !== null && !isNaN(item.customPrice) && item.customPrice > 0) {
@@ -152,11 +149,7 @@ export default function BulkOrderClient() {
             return item.customPrice;
         }
         if (userRole === 'SALES' || userRole === 'ADMIN') {
-            const isMarkupActive = applyPriceMarkup && (item.applyMarkup !== false);
-            const raw = isMarkupActive
-                ? getCategoryMarkedUpPrice(item.price, item.category || null, categoryMappings)
-                : item.price;
-            return Math.ceil(raw / 1000) * 1000;
+            return Math.ceil(item.price / 1000) * 1000;
         }
         return item.finalPrice ?? item.price;
     };
@@ -297,27 +290,6 @@ export default function BulkOrderClient() {
         }));
     };
 
-    const toggleItemMarkup = (id: string) => {
-        setItems(prev => prev.map(item => {
-            if (item.customId === id) {
-                const current = item.applyMarkup !== false;
-                return {
-                    ...item,
-                    applyMarkup: !current
-                };
-            }
-            return item;
-        }));
-    };
-
-    const handleGlobalMarkupToggle = (checked: boolean) => {
-        setApplyPriceMarkup(checked);
-        setItems(prev => prev.map(item => ({
-            ...item,
-            applyMarkup: checked
-        })));
-    };
-
     const updateQtyDirect = (id: string, newQty: number) => {
         const qty = Math.max(1, isNaN(newQty) ? 1 : newQty);
 
@@ -358,7 +330,7 @@ export default function BulkOrderClient() {
                 } else {
                     // Create new INDENT row right after the READY row
                     const readyIdx = newList.findIndex(i => i.customId === id);
-                    const indentPriceInfo = getPriceInfo(item.price, item.category, 0, null, applyPriceMarkup);
+                    const indentPriceInfo = getPriceInfo(item.price, item.category, 0);
                     const indentDiscounts = getInitialSalesDiscount(item.category, 'INDENT');
                     const isPlcVsd = isPlcOrVsd(item.category);
                     const indentItem: BulkItem = {
@@ -440,7 +412,7 @@ export default function BulkOrderClient() {
             if (item.isCustom || item.customPrice !== undefined || isPlcOrVsd(item.category)) return item; // Custom products and PLC/VSD items keep their manual price
             
             const isReady = item.stockStatus === 'READY';
-            const priceInfo = getPriceInfo(item.price, item.category, isReady ? 100 : 0, null, applyPriceMarkup);
+            const priceInfo = getPriceInfo(item.price, item.category, isReady ? 100 : 0);
             
             const newFinal = priceInfo.discountedPriceWithPPN;
             const newOriginal = priceInfo.hasDiscount ? priceInfo.originalPriceWithPPN : undefined;
@@ -468,7 +440,7 @@ export default function BulkOrderClient() {
         if (changed) {
             setItems(updatedItems);
         }
-    }, [customerDiscount, categoryMappings, discountRules, getPriceInfo, applyPriceMarkup]);
+    }, [customerDiscount, categoryMappings, discountRules, getPriceInfo]);
 
     // Persist items to localStorage on every change
     useEffect(() => {
@@ -635,9 +607,9 @@ export default function BulkOrderClient() {
         const stock = Number(product.availableToSell || 0);
 
         // Ready Price (Stock > 0)
-        const readyPriceInfo = getPriceInfo(product.price, product.category, 100, null, applyPriceMarkup);
+        const readyPriceInfo = getPriceInfo(product.price, product.category, 100);
         // Indent Price (Stock = 0)
-        const indentPriceInfo = getPriceInfo(product.price, product.category, 0, null, applyPriceMarkup);
+        const indentPriceInfo = getPriceInfo(product.price, product.category, 0);
 
         setItems(prev => {
             const newItems = prev.map(item => ({ ...item }));
@@ -662,7 +634,6 @@ export default function BulkOrderClient() {
                     isCustom,
                     salesDiscount1: userRole === 'SALES' ? discounts.d1 : undefined,
                     salesDiscount2: userRole === 'SALES' ? discounts.d2 : undefined,
-                    applyMarkup: applyPriceMarkup,
                     customPrice: undefined
                 };
             };
@@ -684,8 +655,7 @@ export default function BulkOrderClient() {
                         isCustom: true,
                         isNotFound,
                         salesDiscount1: userRole === 'SALES' ? customDiscounts.d1 : undefined,
-                        salesDiscount2: userRole === 'SALES' ? customDiscounts.d2 : undefined,
-                        applyMarkup: applyPriceMarkup
+                        salesDiscount2: userRole === 'SALES' ? customDiscounts.d2 : undefined
                     });
                 }
             } else if (mergeAll) {
@@ -711,7 +681,6 @@ export default function BulkOrderClient() {
                         isCustom: false,
                         salesDiscount1: userRole === 'SALES' ? discounts.d1 : undefined,
                         salesDiscount2: userRole === 'SALES' ? discounts.d2 : undefined,
-                        applyMarkup: applyPriceMarkup,
                         customPrice: undefined
                     });
                 }
@@ -752,9 +721,9 @@ export default function BulkOrderClient() {
         const stock = Number(product.availableToSell || 0);
 
         // Ready Price (Stock > 0)
-        const readyPriceInfo = getPriceInfo(product.price, product.category, 100, null, applyPriceMarkup);
+        const readyPriceInfo = getPriceInfo(product.price, product.category, 100);
         // Indent Price (Stock = 0)
-        const indentPriceInfo = getPriceInfo(product.price, product.category, 0, null, applyPriceMarkup);
+        const indentPriceInfo = getPriceInfo(product.price, product.category, 0);
 
         setItems(prev => {
             const targetIndex = prev.findIndex(item => item.customId === targetCustomId);
@@ -779,7 +748,6 @@ export default function BulkOrderClient() {
                     isCustom: false,
                     salesDiscount1: userRole === 'SALES' ? discounts.d1 : undefined,
                     salesDiscount2: userRole === 'SALES' ? discounts.d2 : undefined,
-                    applyMarkup: applyPriceMarkup,
                     customPrice: undefined
                 };
             };
@@ -803,7 +771,6 @@ export default function BulkOrderClient() {
                     isCustom: false,
                     salesDiscount1: userRole === 'SALES' ? discounts.d1 : undefined,
                     salesDiscount2: userRole === 'SALES' ? discounts.d2 : undefined,
-                    applyMarkup: applyPriceMarkup,
                     customPrice: undefined
                 });
             } else {
@@ -1214,7 +1181,7 @@ export default function BulkOrderClient() {
                 if (readyIdx > -1) {
                     newItems[readyIdx] = { ...newItems[readyIdx], qty: newReadyQty };
                 } else {
-                    const readyPriceInfo = getPriceInfo(item.price, item.category, 100, null, applyPriceMarkup);
+                    const readyPriceInfo = getPriceInfo(item.price, item.category, 100);
                     const readyDiscounts = getInitialSalesDiscount(item.category, 'READY');
                     const isPlcVsd = isPlcOrVsd(item.category);
                     const newItem: BulkItem = {
@@ -1243,7 +1210,7 @@ export default function BulkOrderClient() {
                 if (indentIdx > -1) {
                     newItems[indentIdx] = { ...newItems[indentIdx], qty: newIndentQty };
                 } else {
-                    const indentPriceInfo = getPriceInfo(item.price, item.category, 0, null, applyPriceMarkup);
+                    const indentPriceInfo = getPriceInfo(item.price, item.category, 0);
                     const indentDiscounts = getInitialSalesDiscount(item.category, 'INDENT');
                     const isPlcVsd = isPlcOrVsd(item.category);
                     const newItem: BulkItem = {
@@ -1486,19 +1453,6 @@ export default function BulkOrderClient() {
 
                         {/* Toggles */}
                         <div className="flex items-center gap-4 flex-shrink-0">
-                            <label className="flex items-center gap-2 cursor-pointer group select-none bg-red-800/40 hover:bg-red-800/60 border border-red-500/40 px-2.5 py-1 rounded-lg transition-colors">
-                                <input
-                                    type="checkbox"
-                                    id="cmdApplyPriceMarkup"
-                                    checked={applyPriceMarkup}
-                                    onChange={(e) => handleGlobalMarkupToggle(e.target.checked)}
-                                    className="w-4 h-4 accent-red-600 cursor-pointer rounded"
-                                />
-                                <span className="text-[11px] font-semibold text-white transition-colors whitespace-nowrap">
-                                    Kenaikan Harga (LP &amp; CP +4.545%)
-                                </span>
-                            </label>
-
                             <label className="flex items-center gap-2 cursor-pointer group select-none">
                                 <input
                                     type="checkbox"
@@ -1961,8 +1915,8 @@ export default function BulkOrderClient() {
                                 </div>
                             )}
                             {!isSearchingSuggestions && suggestions.map((suggestion) => {
-                                const priceInfo = getPriceInfo(suggestion.price, suggestion.category || null, suggestion.availableToSell, null, applyPriceMarkup, suggestion.sku, suggestion.name);
-                                const salesPrice = Math.ceil((applyPriceMarkup ? getCategoryMarkedUpPrice(suggestion.price, suggestion.category || null, categoryMappings) : suggestion.price) / 1000) * 1000;
+                                const priceInfo = getPriceInfo(suggestion.price, suggestion.category || null, suggestion.availableToSell, null, false, suggestion.sku, suggestion.name);
+                                const salesPrice = Math.ceil(suggestion.price / 1000) * 1000;
                                 return (
                                     <button
                                         key={suggestion.id}
@@ -2065,9 +2019,6 @@ export default function BulkOrderClient() {
                                                     updateItemDiscount={updateItemDiscount}
                                                     onReplaceClick={(id) => setReplaceState({ isOpen: true, customId: id })}
                                                     getItemBasePrice={getItemBasePrice}
-                                                    applyPriceMarkup={applyPriceMarkup}
-                                                    categoryMappings={categoryMappings}
-                                                    toggleItemMarkup={toggleItemMarkup}
                                                     updateItemCustomPrice={updateItemCustomPrice}
                                                 />
                                             ))}
@@ -2663,7 +2614,7 @@ export default function BulkOrderClient() {
                                                     <p className="text-sm font-bold text-red-600">
                                                         {isPlcOrVsd(prod.category)
                                                             ? "Harga Kustom (wajib input di tabel)"
-                                                            : `Rp ${(userRole === 'SALES' || userRole === 'ADMIN' ? Math.ceil((applyPriceMarkup ? getCategoryMarkedUpPrice(prod.price, prod.category || null, categoryMappings) : prod.price) / 1000) * 1000 : (applyPriceMarkup ? getCategoryMarkedUpPrice(prod.price, prod.category || null, categoryMappings) : prod.price)).toLocaleString('id-ID')}`
+                                                            : `Rp ${(userRole === 'SALES' || userRole === 'ADMIN' ? Math.ceil(prod.price / 1000) * 1000 : prod.price).toLocaleString('id-ID')}`
                                                         }
                                                     </p>
                                                     <span className={`text-[9px] px-1.5 py-0.5 rounded-full font-medium ${Number(prod.availableToSell || 0) > 0 ? 'bg-green-50 text-green-700' : 'bg-amber-50 text-amber-700'}`}>
@@ -2718,7 +2669,7 @@ export default function BulkOrderClient() {
     );
 }
 
-function SortableRow({ item, updateQty, updateQtyDirect, removeItem, onRequestDelete, isLoggedIn, userRole, updateItemDiscount, onReplaceClick, getItemBasePrice, applyPriceMarkup, categoryMappings, toggleItemMarkup, updateItemCustomPrice }: {
+function SortableRow({ item, updateQty, updateQtyDirect, removeItem, onRequestDelete, isLoggedIn, userRole, updateItemDiscount, onReplaceClick, getItemBasePrice, updateItemCustomPrice }: {
     item: BulkItem;
     updateQty: (id: string, delta: number) => void;
     updateQtyDirect: (id: string, qty: number) => void;
@@ -2728,10 +2679,7 @@ function SortableRow({ item, updateQty, updateQtyDirect, removeItem, onRequestDe
     userRole: string | null;
     updateItemDiscount: (id: string, field: 'd1' | 'd2', value: number) => void;
     onReplaceClick?: (id: string) => void;
-    getItemBasePrice: (item: { price: number; category?: string | null; finalPrice?: number; sku?: string; name?: string; applyMarkup?: boolean; customPrice?: number }) => number;
-    applyPriceMarkup: boolean;
-    categoryMappings: CategoryMapping[];
-    toggleItemMarkup?: (id: string) => void;
+    getItemBasePrice: (item: { price: number; category?: string | null; finalPrice?: number; sku?: string; name?: string; customPrice?: number }) => number;
     updateItemCustomPrice?: (id: string, newPrice: number) => void;
 }) {
     const basePrice = getItemBasePrice(item);
@@ -2739,13 +2687,6 @@ function SortableRow({ item, updateQty, updateQtyDirect, removeItem, onRequestDe
     const d2 = item.salesDiscount2 || 0;
     const combined = 1 - (1 - d1/100) * (1 - d2/100);
     const discountedPrice = basePrice - (basePrice * combined);
-
-    const mapping = categoryMappings.find(
-        (m) => m.categoryName.trim().toLowerCase() === item.category?.trim().toLowerCase()
-    );
-    const hasCategoryMarkup = mapping?.discountType === 'LP' || mapping?.discountType === 'CP';
-    const markupRateLabel = (mapping?.discountType === 'LP' || mapping?.discountType === 'CP') ? '+4.545%' : null;
-    const isItemMarkupActive = applyPriceMarkup && (item.applyMarkup !== false);
 
     const {
         attributes,
@@ -2838,29 +2779,6 @@ function SortableRow({ item, updateQty, updateQtyDirect, removeItem, onRequestDe
                             <span className="text-[13px] font-semibold text-red-600 leading-tight whitespace-nowrap">
                                 Rp {basePrice.toLocaleString("id-ID")}
                             </span>
-                            {(userRole === 'SALES' || userRole === 'ADMIN') && hasCategoryMarkup && markupRateLabel && (
-                                <button
-                                    type="button"
-                                    onClick={() => toggleItemMarkup && toggleItemMarkup(item.customId)}
-                                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] transition-all cursor-pointer select-none ${
-                                        isItemMarkupActive
-                                            ? 'font-bold bg-amber-50 text-amber-700 border border-amber-300 hover:bg-amber-100 shadow-2xs'
-                                            : 'font-medium bg-gray-100 text-gray-500 border border-gray-300 hover:bg-gray-200'
-                                    }`}
-                                    title={
-                                        isItemMarkupActive
-                                            ? `Kenaikan harga ${markupRateLabel} sedang AKTIF. Klik untuk non-aktifkan kenaikan pada produk ini.`
-                                            : `Kenaikan harga ${markupRateLabel} sedang NON-AKTIF (Harga Normal). Klik untuk mengaktifkan kembali.`
-                                    }
-                                >
-                                    <span className={isItemMarkupActive ? '' : 'line-through opacity-70'}>{markupRateLabel}</span>
-                                    <span className={`text-[9px] px-1 py-0.2 rounded font-semibold ${
-                                        isItemMarkupActive ? 'bg-amber-200 text-amber-800' : 'bg-gray-200 text-gray-600'
-                                    }`}>
-                                        {isItemMarkupActive ? 'Aktif' : 'Non-aktif'}
-                                    </span>
-                                </button>
-                            )}
                         </div>
                     )}
                 </div>

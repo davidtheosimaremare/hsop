@@ -360,7 +360,7 @@ export default function MarkupRulesClient({
                         <h1 className="text-2xl font-black text-slate-900 tracking-tight">Aturan Kenaikan Harga &amp; Pengecualian</h1>
                     </div>
                     <p className="text-sm text-slate-500 mt-1">
-                        Kelola kenaikan harga otomatis kategori (Siemens LP &amp; CP +4.545%) serta aturan pengecualian produk spesifik (seperti Siemens MCCB 3VJ1).
+                        Kenaikan harga otomatis kategori (LP &amp; CP) telah dinonaktifkan. Harga produk kini mengikuti langsung harga dari Accurate (termasuk Penyesuaian Harga Jual / SPA).
                     </p>
                 </div>
                 
@@ -381,36 +381,36 @@ export default function MarkupRulesClient({
 
             {/* ── Informative Pricing Context Banner ── */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="bg-gradient-to-br from-amber-50 to-amber-100/50 border border-amber-200/80 rounded-2xl p-4 flex items-center justify-between">
+                <div className="bg-gradient-to-br from-slate-50 to-slate-100/50 border border-slate-200/80 rounded-2xl p-4 flex items-center justify-between">
                     <div>
-                        <span className="text-xs font-bold text-amber-800 uppercase tracking-wider block">Kategori Siemens LP</span>
-                        <span className="text-2xl font-black text-amber-900 mt-0.5 block">+4.545% <span className="text-xs font-semibold text-amber-700">di Shop</span></span>
-                        <span className="text-[11px] text-amber-700/90 block mt-0.5">MCB, ACB, MCCB non-3VJ1, dll</span>
+                        <span className="text-xs font-bold text-slate-700 uppercase tracking-wider block">Kategori Siemens LP</span>
+                        <span className="text-2xl font-black text-slate-900 mt-0.5 block">0% <span className="text-xs font-semibold text-slate-500">Harga Accurate / SPA</span></span>
+                        <span className="text-[11px] text-slate-500 block mt-0.5">MCB, ACB, MCCB, dll</span>
                     </div>
-                    <Badge className="bg-amber-500 text-white font-black text-xs px-2.5 py-1 rounded-lg shadow-xs">
-                        Aktif
+                    <Badge className="bg-slate-500 text-white font-black text-xs px-2.5 py-1 rounded-lg shadow-xs">
+                        Nonaktif
                     </Badge>
                 </div>
 
-                <div className="bg-gradient-to-br from-blue-50 to-blue-100/50 border border-blue-200/80 rounded-2xl p-4 flex items-center justify-between">
+                <div className="bg-gradient-to-br from-slate-50 to-slate-100/50 border border-slate-200/80 rounded-2xl p-4 flex items-center justify-between">
                     <div>
-                        <span className="text-xs font-bold text-blue-800 uppercase tracking-wider block">Kategori Siemens CP</span>
-                        <span className="text-2xl font-black text-blue-900 mt-0.5 block">+4.545% <span className="text-xs font-semibold text-blue-700">di Shop</span></span>
-                        <span className="text-[11px] text-blue-700/90 block mt-0.5">Contactor, Overload, Simocode, dll</span>
+                        <span className="text-xs font-bold text-slate-700 uppercase tracking-wider block">Kategori Siemens CP</span>
+                        <span className="text-2xl font-black text-slate-900 mt-0.5 block">0% <span className="text-xs font-semibold text-slate-500">Harga Accurate / SPA</span></span>
+                        <span className="text-[11px] text-slate-500 block mt-0.5">Contactor, Overload, Simocode, dll</span>
                     </div>
-                    <Badge className="bg-blue-600 text-white font-black text-xs px-2.5 py-1 rounded-lg shadow-xs">
-                        Aktif
+                    <Badge className="bg-slate-500 text-white font-black text-xs px-2.5 py-1 rounded-lg shadow-xs">
+                        Nonaktif
                     </Badge>
                 </div>
 
                 <div className="bg-gradient-to-br from-emerald-50 to-emerald-100/50 border border-emerald-200/80 rounded-2xl p-4 flex items-center justify-between">
                     <div>
-                        <span className="text-xs font-bold text-emerald-800 uppercase tracking-wider block">Pengecualian Khusus</span>
-                        <span className="text-2xl font-black text-emerald-900 mt-0.5 block">{exemptionRules.filter(r => r.isActive).length} <span className="text-xs font-semibold text-emerald-700">Aturan Aktif</span></span>
-                        <span className="text-[11px] text-emerald-700/90 block mt-0.5">Tetap 0% markup (Siemens 3VJ1, dll)</span>
+                        <span className="text-xs font-bold text-emerald-800 uppercase tracking-wider block">Sumber Harga Utama</span>
+                        <span className="text-2xl font-black text-emerald-900 mt-0.5 block">Accurate <span className="text-xs font-semibold text-emerald-700">(SPA)</span></span>
+                        <span className="text-[11px] text-emerald-700/90 block mt-0.5">Tanpa markup tambahan di website</span>
                     </div>
                     <Badge className="bg-emerald-600 text-white font-black text-xs px-2.5 py-1 rounded-lg shadow-xs">
-                        Terlindungi
+                        Aktif
                     </Badge>
                 </div>
             </div>
@@ -447,7 +447,7 @@ export default function MarkupRulesClient({
                             <div>
                                 <h3 className="text-sm font-bold text-emerald-950">Aturan Bebas Kenaikan Harga (0% Markup)</h3>
                                 <p className="text-xs text-emerald-800/80 mt-0.5 leading-relaxed">
-                                    Produk yang cocok dengan aturan di bawah ini akan <strong>tetap menggunakan harga dasar asli (0% kenaikan)</strong>, meskipun kategorinya dipetakan ke Siemens LP atau Siemens CP (+4.545%).
+                                    Saat ini markup kategori otomatis sedang <strong>nonaktif (0%)</strong> karena seluruh harga mengikuti langsung dari Accurate (SPA). Aturan pengecualian di bawah ini tetap tersimpan sebagai referensi apabila markup kategori diaktifkan kembali.
                                 </p>
                             </div>
                         </div>
@@ -665,10 +665,10 @@ export default function MarkupRulesClient({
                                                     </p>
                                                 </div>
 
-                                                {simResult.isExempt ? (
+                                                {simResult.isExempt || simResult.product.normalMarkupPct === 0 ? (
                                                     <Badge className="bg-emerald-600 text-white font-black text-xs px-3 py-1 rounded-xl shadow-xs shrink-0 inline-flex items-center gap-1.5">
                                                         <ShieldCheck className="w-4 h-4" />
-                                                        BEBAS MARKUP (0%)
+                                                        HARGA ACCURATE (0%)
                                                     </Badge>
                                                 ) : (
                                                     <Badge className="bg-amber-600 text-white font-black text-xs px-3 py-1 rounded-xl shadow-xs shrink-0 inline-flex items-center gap-1.5">
@@ -680,15 +680,15 @@ export default function MarkupRulesClient({
 
                                             <div className="pt-2 border-t border-slate-200/60 flex items-center justify-between text-xs">
                                                 <div>
-                                                    <span className="text-slate-500">Harga Dasar: </span>
+                                                    <span className="text-slate-500">Harga Dasar Accurate: </span>
                                                     <strong className="text-slate-800 font-mono">Rp {simResult.product.price.toLocaleString("id-ID")}</strong>
                                                 </div>
 
                                                 <div>
                                                     <span className="text-slate-500">Harga di Shop: </span>
-                                                    {simResult.isExempt ? (
+                                                    {simResult.isExempt || simResult.product.normalMarkupPct === 0 ? (
                                                         <strong className="text-emerald-700 font-mono font-bold text-sm">
-                                                            Rp {simResult.product.price.toLocaleString("id-ID")} (Tidak Naik)
+                                                            Rp {simResult.product.price.toLocaleString("id-ID")} (Sesuai Accurate)
                                                         </strong>
                                                     ) : (
                                                         <strong className="text-red-600 font-mono font-bold text-sm">
@@ -921,7 +921,7 @@ export default function MarkupRulesClient({
                             {editingExemption ? "Edit Aturan Pengecualian" : "Tambah Aturan Pengecualian Baru"}
                         </DialogTitle>
                         <DialogDescription className="text-xs text-slate-500">
-                            Produk yang cocok dengan kriteria aturan ini tidak akan dikenakan markup kategori (LP &amp; CP +4.545%).
+                            Produk yang cocok dengan kriteria aturan ini tidak akan dikenakan markup kategori otomatis.
                         </DialogDescription>
                     </DialogHeader>
 

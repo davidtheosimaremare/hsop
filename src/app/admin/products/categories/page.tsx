@@ -89,24 +89,24 @@ export default async function CategoryMappingPage() {
                 <SyncCategoryButton />
             </div>
 
-            {/* ── Info Pengecualian Markup ── */}
-            <div className="bg-emerald-50 border border-emerald-200/80 rounded-2xl p-4 flex items-center justify-between gap-4 flex-wrap">
+            {/* ── Info Harga Accurate / SPA ── */}
+            <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-4 flex items-center justify-between gap-4 flex-wrap">
                 <div className="flex items-center gap-3">
-                    <span className="p-2 bg-emerald-100 text-emerald-700 rounded-xl shrink-0">
+                    <span className="p-2 bg-slate-200/70 text-slate-700 rounded-xl shrink-0">
                         <Plug2 className="w-4 h-4" />
                     </span>
                     <div>
-                        <p className="text-xs font-bold text-emerald-900">
-                            Pengecualian Kenaikan Harga Produk Tertentu (0% Markup)
+                        <p className="text-xs font-bold text-slate-900">
+                            Harga Mengikuti Accurate (0% Markup Kategori)
                         </p>
-                        <p className="text-xs text-emerald-700 mt-0.5">
-                            Kategori Siemens LP dan CP mengalami penyesuaian +4.545% di shop, namun produk dengan kode <strong>3VJ1 (Siemens MCCB)</strong> varian 3DB/5DB/7DB telah dikecualikan agar harganya tidak naik.
+                        <p className="text-xs text-slate-600 mt-0.5">
+                            Kenaikan harga otomatis kategori di shop telah dinonaktifkan. Semua harga produk mengikuti langsung harga dari Accurate (termasuk Penyesuaian Harga Jual / SPA).
                         </p>
                     </div>
                 </div>
-                <Button asChild size="sm" variant="outline" className="h-8 rounded-xl font-bold text-xs border-emerald-300 text-emerald-800 hover:bg-emerald-100/50 shrink-0">
+                <Button asChild size="sm" variant="outline" className="h-8 rounded-xl font-bold text-xs border-slate-300 text-slate-700 hover:bg-slate-100 shrink-0">
                     <Link href="/admin/products/markup-rules">
-                        Aturan Pengecualian Markup →
+                        Lihat Pengaturan Markup →
                     </Link>
                 </Button>
             </div>

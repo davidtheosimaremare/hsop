@@ -40,7 +40,7 @@ export function usePricing() {
                 productCategory: string | null,
                 availableToSell: number = 0,
                 productBrand: string | null = null,
-                applyCategoryMarkup: boolean = true,
+                applyCategoryMarkup: boolean = false,
                 productSku?: string | null,
                 productName?: string | null
             ) => {
@@ -100,7 +100,7 @@ export function PricingProvider({
         productCategory: string | null,
         availableToSell: number = 0,
         productBrand: string | null = null,
-        applyCategoryMarkup: boolean = true,
+        applyCategoryMarkup: boolean = false,
         productSku?: string | null,
         productName?: string | null
     ): PriceInfo => {

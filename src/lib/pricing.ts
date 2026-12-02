@@ -153,35 +153,18 @@ function parseStringDiscount(disc: string): number[] {
 }
 
 /**
- * Hitung harga dengan kenaikan markup kategori:
- * - Kategori LP: +4.545% (dibulatkan ke ratusan terdekat)
- * - Kategori CP: +4.545% (dibulatkan ke ratusan terdekat)
- * Pengecualian diterapkan jika produk memenuhi kriteria MarkupExemptionRule (misal: 3VJ1 Siemens MCCB)
+ * Hitung harga dengan kenaikan markup kategori.
+ * Dinonaktifkan (0%): harga produk kini mengikuti langsung harga dari Accurate (termasuk Penyesuaian Harga Jual / SPA).
  */
 export function getCategoryMarkedUpPrice(
     price: number,
-    category: string | null,
-    categoryMappings: CategoryMapping[],
-    sku?: string | null,
-    name?: string | null,
-    brand?: string | null,
-    exemptionRules?: MarkupExemptionRule[] | null
+    _category: string | null,
+    _categoryMappings: CategoryMapping[],
+    _sku?: string | null,
+    _name?: string | null,
+    _brand?: string | null,
+    _exemptionRules?: MarkupExemptionRule[] | null
 ): number {
-    if (!price || price <= 0 || !category) return price;
-
-    // Periksa apakah produk dikecualikan dari markup
-    if (isProductExemptFromMarkup(sku, name, category, brand, exemptionRules)) {
-        return price;
-    }
-
-    const mapping = categoryMappings.find(
-        (m) => m.categoryName.trim().toLowerCase() === category.trim().toLowerCase()
-    );
-    if (!mapping) return price;
-
-    if (mapping.discountType === "LP" || mapping.discountType === "CP") {
-        return Math.round((price * 1.04545) / 100) * 100;
-    }
     return price;
 }
 
@@ -194,10 +177,10 @@ export function calculatePriceInfo(
     discountRules: DiscountRule[] = [],
     productBrand: string | null = null,
     hidePriceRules: HidePriceRules | null = null,
-    applyCategoryMarkup: boolean = true,
-    productSku?: string | null,
-    productName?: string | null,
-    markupExemptions?: MarkupExemptionRule[] | null
+    _applyCategoryMarkup: boolean = false,
+    _productSku?: string | null,
+    _productName?: string | null,
+    _markupExemptions?: MarkupExemptionRule[] | null
 ): PriceInfo {
     const PPN = 1.11;
     let discounts: number[] = [];
@@ -216,31 +199,11 @@ export function calculatePriceInfo(
         }
     }
 
-    // Terapkan kenaikan harga kategori (LP & CP: +4.545%) dengan dukungan pengecualian
-    let basePrice = productPrice;
-    let isMarkedUp = false;
-    let markupPercent = 0;
-    const isExempt = isProductExemptFromMarkup(productSku, productName, productCategory, productBrand, markupExemptions);
-
-    if (applyCategoryMarkup && productPrice > 0 && productCategory && !isExempt) {
-        const markedUp = getCategoryMarkedUpPrice(
-            productPrice,
-            productCategory,
-            categoryMappings,
-            productSku,
-            productName,
-            productBrand,
-            markupExemptions
-        );
-        if (markedUp !== productPrice) {
-            basePrice = markedUp;
-            isMarkedUp = true;
-            const mapping = categoryMappings.find(
-                (m) => m.categoryName.trim().toLowerCase() === productCategory.trim().toLowerCase()
-            );
-            markupPercent = (mapping?.discountType === "LP" || mapping?.discountType === "CP") ? 4.545 : 0;
-        }
-    }
+    // Gunakan harga asli langsung dari Accurate (termasuk SPA), tanpa tambahan markup 4.545%
+    const basePrice = productPrice;
+    const isMarkedUp = false;
+    const markupPercent = 0;
+    const isExempt = false;
 
     // 1. Logic Customer Discount (Priority 1)
     if (customer) {

@@ -1089,51 +1089,74 @@ export async function fetchAdjustedSellingPrices(forceRefresh = false): Promise<
 
     const host = process.env.ACCURATE_API_HOST || "https://zeus.accurate.id";
     const endpoint = `${host}/accurate/api/sellingprice-adjustment/list.do`;
-    const url = new URL(endpoint);
-    // Fetch last 100 documents to cover all recent adjustments
-    url.searchParams.append('sp.page', '1');
-    url.searchParams.append('sp.pageSize', '100');
-
     const adjustedPrices = new Map<string, number>();
 
     try {
-        const headers = await generateAccurateAuthHeaders();
-        if (!headers) return adjustedPrices;
+        const allDocs: Array<{ id: number; number: string }> = [];
+        let page = 1;
+        let totalPages = 1;
+        const maxPages = 10;
 
-        const response = await fetch(url.toString(), {
-            method: 'GET',
-            headers: headers as HeadersInit,
-            cache: 'no-store'
-        });
+        while (page <= totalPages && page <= maxPages) {
+            const headers = await generateAccurateAuthHeaders();
+            if (!headers) return adjustedPrices;
 
-        if (!response.ok) return adjustedPrices;
-        const result = await response.json();
-        if (!result.s || !result.d) return adjustedPrices;
+            const url = new URL(endpoint);
+            url.searchParams.append('sp.page', page.toString());
+            url.searchParams.append('sp.pageSize', '100');
 
-        const docs = result.d as Array<{ id: number; number: string }>;
-        for (const doc of docs) {
-            try {
-                const detailUrl = `${host}/accurate/api/sellingprice-adjustment/detail.do?id=${doc.id}`;
-                const detailRes = await fetch(detailUrl, {
-                    method: 'GET',
-                    headers: headers as HeadersInit,
-                    cache: 'no-store'
-                });
-                if (!detailRes.ok) continue;
-                const detailResult = await detailRes.json();
-                if (!detailResult.s || !detailResult.d) continue;
+            const response = await fetch(url.toString(), {
+                method: 'GET',
+                headers: headers as HeadersInit,
+                cache: 'no-store'
+            });
 
-                const detailItems = detailResult.d.detailItem || [];
+            if (!response.ok) break;
+            const result = await response.json();
+            if (!result.s || !result.d) break;
+
+            allDocs.push(...(result.d as Array<{ id: number; number: string }>));
+            totalPages = result.sp?.pageCount || 1;
+            page++;
+        }
+
+        // Fetch SPA details in parallel batches with fresh auth headers while preserving newest-first priority
+        const BATCH_SIZE = 5;
+        for (let i = 0; i < allDocs.length; i += BATCH_SIZE) {
+            const batch = allDocs.slice(i, i + BATCH_SIZE);
+            const batchHeaders = await generateAccurateAuthHeaders();
+            if (!batchHeaders) break;
+
+            const batchResults = await Promise.all(batch.map(async (doc) => {
+                try {
+                    const detailUrl = `${host}/accurate/api/sellingprice-adjustment/detail.do?id=${doc.id}`;
+                    const detailRes = await fetch(detailUrl, {
+                        method: 'GET',
+                        headers: batchHeaders as HeadersInit,
+                        cache: 'no-store'
+                    });
+                    if (!detailRes.ok) return null;
+                    const detailResult = await detailRes.json();
+                    if (!detailResult.s || !detailResult.d) return null;
+                    return detailResult.d;
+                } catch (err) {
+                    console.error(`Failed to fetch selling price adjustment detail for ID ${doc.id}:`, err);
+                    return null;
+                }
+            }));
+
+            for (const detail of batchResults) {
+                if (!detail) continue;
+                const detailItems = detail.detailItem || [];
                 for (const item of detailItems) {
-                    if (item.priceCategory?.name?.trim().toLowerCase() === "umum" && item.price > 0) {
+                    const categoryName = (item.priceCategory?.name || detail.priceCategory?.name || "").trim().toLowerCase();
+                    if (categoryName === "umum" && item.price > 0) {
                         const sku = item.item?.no?.toUpperCase();
                         if (sku && !adjustedPrices.has(sku)) {
                             adjustedPrices.set(sku, item.price);
                         }
                     }
                 }
-            } catch (err) {
-                console.error(`Failed to fetch selling price adjustment detail for ID ${doc.id}:`, err);
             }
         }
 
