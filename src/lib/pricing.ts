@@ -358,6 +358,219 @@ export function applyProductDiscountToPrice(
     };
 }
 
+export interface SalesProductDiscountResolution {
+    basePrice: number;
+    normalBasePrice: number;
+    d1: number;
+    d2: number;
+    promoApplied: boolean;
+    promoRule: ProductDiscountRule | null;
+    isBasePriceDiscounted: boolean;
+}
+
+function splitToTwoSalesTiers(formulaOrVal: string | number): [number, number] {
+    const tiers = parseStringDiscount(String(formulaOrVal || ""));
+    if (tiers.length === 0) return [0, 0];
+    if (tiers.length === 1) return [tiers[0], 0];
+    if (tiers.length === 2) return [tiers[0], tiers[1]];
+    return [tiers[0], computeCombinedDiscountPercent(tiers.slice(1).join("+"))];
+}
+
+/**
+ * Resolve effective basePrice and 2-tier discounts (d1, d2) for Bulky Order Sales/Admin
+ * across ALL discount types (PERCENTAGE, FIXED_AMOUNT, FIXED_PRICE), stock conditions
+ * (READY_ONLY, ALL, INDENT_ONLY), and apply modes (OVERRIDE, BEST_PRICE, STACK).
+ */
+export function resolveSalesProductDiscount(
+    productPrice: number,
+    sku: string | null | undefined,
+    stockStatus: "READY" | "INDENT",
+    defaultD1: number,
+    defaultD2: number,
+    productDiscounts?: ProductDiscountRule[] | null,
+    todayJakarta: string = getJakartaDateString()
+): SalesProductDiscountResolution {
+    const normalBasePrice = productPrice > 0 ? Math.ceil(productPrice / 1000) * 1000 : 0;
+    const effectiveStock = stockStatus === "READY" ? 1 : 0;
+    const promoRule = findApplicableProductDiscount(sku, effectiveStock, productDiscounts, todayJakarta);
+
+    if (!promoRule || productPrice <= 0) {
+        return {
+            basePrice: normalBasePrice,
+            normalBasePrice,
+            d1: defaultD1,
+            d2: defaultD2,
+            promoApplied: false,
+            promoRule: null,
+            isBasePriceDiscounted: false,
+        };
+    }
+
+    const defaultNet = normalBasePrice * (1 - (defaultD1 || 0) / 100) * (1 - (defaultD2 || 0) / 100);
+    const promoCalc = applyProductDiscountToPrice(productPrice, promoRule, 1.11);
+    const mode: ProductDiscountApplyMode = promoRule.applyMode || "OVERRIDE";
+
+    const applyDirectPromo = (): SalesProductDiscountResolution => {
+        if (promoRule.discountType === "PERCENTAGE") {
+            const [p1, p2] = splitToTwoSalesTiers(promoRule.discountFormula || promoRule.discountValue);
+            if (p1 <= 0 && p2 <= 0) {
+                return {
+                    basePrice: normalBasePrice,
+                    normalBasePrice,
+                    d1: defaultD1,
+                    d2: defaultD2,
+                    promoApplied: false,
+                    promoRule: null,
+                    isBasePriceDiscounted: false,
+                };
+            }
+            return {
+                basePrice: normalBasePrice,
+                normalBasePrice,
+                d1: p1,
+                d2: p2,
+                promoApplied: true,
+                promoRule,
+                isBasePriceDiscounted: false,
+            };
+        }
+
+        const promoBase = Math.round(promoCalc.discountedBase);
+        if (promoBase < normalBasePrice) {
+            return {
+                basePrice: promoBase,
+                normalBasePrice,
+                d1: 0,
+                d2: 0,
+                promoApplied: true,
+                promoRule,
+                isBasePriceDiscounted: true,
+            };
+        }
+
+        return {
+            basePrice: normalBasePrice,
+            normalBasePrice,
+            d1: defaultD1,
+            d2: defaultD2,
+            promoApplied: false,
+            promoRule: null,
+            isBasePriceDiscounted: false,
+        };
+    };
+
+    if (mode === "OVERRIDE") {
+        return applyDirectPromo();
+    }
+
+    if (mode === "BEST_PRICE") {
+        const direct = applyDirectPromo();
+        if (!direct.promoApplied) return direct;
+        const promoNet = direct.basePrice * (1 - direct.d1 / 100) * (1 - direct.d2 / 100);
+        if (promoNet < defaultNet) {
+            return direct;
+        }
+        return {
+            basePrice: normalBasePrice,
+            normalBasePrice,
+            d1: defaultD1,
+            d2: defaultD2,
+            promoApplied: false,
+            promoRule: null,
+            isBasePriceDiscounted: false,
+        };
+    }
+
+    // mode === "STACK"
+    if (promoRule.discountType === "PERCENTAGE") {
+        const promoEffPct = computeCombinedDiscountPercent(promoRule.discountFormula || promoRule.discountValue);
+        if (promoEffPct <= 0) {
+            return {
+                basePrice: normalBasePrice,
+                normalBasePrice,
+                d1: defaultD1,
+                d2: defaultD2,
+                promoApplied: false,
+                promoRule: null,
+                isBasePriceDiscounted: false,
+            };
+        }
+        if (defaultD1 > 0 && defaultD2 > 0) {
+            const combinedDefault = computeCombinedDiscountPercent(`${defaultD1}+${defaultD2}`);
+            return {
+                basePrice: normalBasePrice,
+                normalBasePrice,
+                d1: combinedDefault,
+                d2: promoEffPct,
+                promoApplied: true,
+                promoRule,
+                isBasePriceDiscounted: false,
+            };
+        }
+        if (defaultD1 > 0) {
+            return {
+                basePrice: normalBasePrice,
+                normalBasePrice,
+                d1: defaultD1,
+                d2: promoEffPct,
+                promoApplied: true,
+                promoRule,
+                isBasePriceDiscounted: false,
+            };
+        }
+        const [p1, p2] = splitToTwoSalesTiers(promoRule.discountFormula || promoRule.discountValue);
+        return {
+            basePrice: normalBasePrice,
+            normalBasePrice,
+            d1: p1,
+            d2: p2,
+            promoApplied: true,
+            promoRule,
+            isBasePriceDiscounted: false,
+        };
+    }
+
+    if (promoRule.discountType === "FIXED_AMOUNT") {
+        const promoBase = Math.round(promoCalc.discountedBase);
+        if (promoBase < normalBasePrice) {
+            return {
+                basePrice: promoBase,
+                normalBasePrice,
+                d1: defaultD1,
+                d2: defaultD2,
+                promoApplied: true,
+                promoRule,
+                isBasePriceDiscounted: true,
+            };
+        }
+    }
+
+    if (promoRule.discountType === "FIXED_PRICE") {
+        const promoBase = Math.round(promoCalc.discountedBase);
+        if (promoBase < defaultNet) {
+            return {
+                basePrice: promoBase,
+                normalBasePrice,
+                d1: 0,
+                d2: 0,
+                promoApplied: true,
+                promoRule,
+                isBasePriceDiscounted: true,
+            };
+        }
+    }
+
+    return {
+        basePrice: normalBasePrice,
+        normalBasePrice,
+        d1: defaultD1,
+        d2: defaultD2,
+        promoApplied: false,
+        promoRule: null,
+        isBasePriceDiscounted: false,
+    };
+}
+
 /**
  * Hitung harga dengan kenaikan markup kategori.
  * Dinonaktifkan (0%): harga produk kini mengikuti langsung harga dari Accurate (termasuk Penyesuaian Harga Jual / SPA).

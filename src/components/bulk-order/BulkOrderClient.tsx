@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { usePricing } from "@/lib/PricingContext";
-import { findApplicableProductDiscount, applyProductDiscountToPrice, parseStringDiscount, type ProductDiscountRule } from "@/lib/pricing";
+import { findApplicableProductDiscount, resolveSalesProductDiscount, type ProductDiscountRule } from "@/lib/pricing";
 import { exportQuotationPDF, exportQuotationExcel, QuotationExportData } from "@/lib/export-quotation";
 
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
@@ -59,6 +59,7 @@ interface BulkItem extends BulkOrderProduct {
     isNotFound?: boolean;
     salesDiscount1?: number;
     salesDiscount2?: number;
+    isManualDiscount?: boolean;
     customPrice?: number;
 }
 
@@ -136,6 +137,45 @@ export default function BulkOrderClient() {
     const [hideDiscountInAccurate, setHideDiscountInAccurate] = useState(false);
     const [mergeAll, setMergeAll] = useState(false);
 
+    const [bulkDisc1, setBulkDisc1] = useState<number>(30);
+    const [bulkDisc2, setBulkDisc2] = useState<number>(37);
+
+    // New states for category-specific discounts
+    const [discountTab, setDiscountTab] = useState<'all' | 'category'>('all');
+    const [lpStockDisc1, setLpStockDisc1] = useState<number>(30);
+    const [lpStockDisc2, setLpStockDisc2] = useState<number>(37);
+    const [lpIndentDisc1, setLpIndentDisc1] = useState<number>(30);
+    const [lpIndentDisc2, setLpIndentDisc2] = useState<number>(37);
+
+    const [cpStockDisc1, setCpStockDisc1] = useState<number>(30);
+    const [cpStockDisc2, setCpStockDisc2] = useState<number>(37);
+    const [cpIndentDisc1, setCpIndentDisc1] = useState<number>(30);
+    const [cpIndentDisc2, setCpIndentDisc2] = useState<number>(37);
+
+    const getDefaultCategorySalesDiscount = (category: string | null | undefined, stockStatus: 'READY' | 'INDENT'): { d1: number; d2: number } => {
+        if (isPlcOrVsd(category)) {
+            return { d1: 0, d2: 0 };
+        }
+        const mapping = categoryMappings.find(
+            m => m.categoryName.trim().toLowerCase() === (category || '').trim().toLowerCase()
+        );
+        const discountType = mapping?.discountType;
+
+        const d1 = (discountType === 'LP' && stockStatus === 'READY') ? lpStockDisc1 :
+                   (discountType === 'LP' && stockStatus === 'INDENT') ? lpIndentDisc1 :
+                   (discountType === 'CP' && stockStatus === 'READY') ? cpStockDisc1 :
+                   (discountType === 'CP' && stockStatus === 'INDENT') ? cpIndentDisc1 :
+                   bulkDisc1;
+
+        const d2 = (discountType === 'LP' && stockStatus === 'READY') ? lpStockDisc2 :
+                   (discountType === 'LP' && stockStatus === 'INDENT') ? lpIndentDisc2 :
+                   (discountType === 'CP' && stockStatus === 'READY') ? cpStockDisc2 :
+                   (discountType === 'CP' && stockStatus === 'INDENT') ? cpIndentDisc2 :
+                   bulkDisc2;
+
+        return { d1, d2 };
+    };
+
     const getItemBasePrice = (item: { price: number; category?: string | null; finalPrice?: number; sku?: string; name?: string; customPrice?: number; stockStatus?: 'READY' | 'INDENT'; availableToSell?: number }) => {
         // Khusus PLC dan VSD, harga dibuat kosong & harus diisi manual oleh sales/admin (tidak memakai item.price dari db)
         if (isPlcOrVsd(item.category)) {
@@ -150,13 +190,22 @@ export default function BulkOrderClient() {
             return item.customPrice;
         }
         if (userRole === 'SALES' || userRole === 'ADMIN') {
-            const effectiveStock = item.stockStatus === 'READY' ? 1 : item.stockStatus === 'INDENT' ? 0 : (item.availableToSell || 0);
-            const skuPromo = findApplicableProductDiscount(item.sku, effectiveStock, productDiscounts);
-            if (skuPromo && (skuPromo.discountType === 'FIXED_PRICE' || skuPromo.discountType === 'FIXED_AMOUNT') && skuPromo.applyMode === 'OVERRIDE') {
-                const promoCalc = applyProductDiscountToPrice(item.price, skuPromo, 1.11);
-                return Math.round(promoCalc.discountedBase);
-            }
-            return Math.ceil(item.price / 1000) * 1000;
+            const stockStatus: 'READY' | 'INDENT' =
+                item.stockStatus === 'READY' || item.stockStatus === 'INDENT'
+                    ? item.stockStatus
+                    : (item.availableToSell || 0) > 0
+                    ? 'READY'
+                    : 'INDENT';
+            const defDisc = getDefaultCategorySalesDiscount(item.category, stockStatus);
+            const resolved = resolveSalesProductDiscount(
+                item.price,
+                item.sku,
+                stockStatus,
+                defDisc.d1,
+                defDisc.d2,
+                productDiscounts
+            );
+            return resolved.basePrice;
         }
         return item.finalPrice ?? item.price;
     };
@@ -176,105 +225,101 @@ export default function BulkOrderClient() {
         }));
     };
 
-    const [bulkDisc1, setBulkDisc1] = useState<number>(30);
-    const [bulkDisc2, setBulkDisc2] = useState<number>(37);
-
-    // New states for category-specific discounts
-    const [discountTab, setDiscountTab] = useState<'all' | 'category'>('all');
-    const [lpStockDisc1, setLpStockDisc1] = useState<number>(30);
-    const [lpStockDisc2, setLpStockDisc2] = useState<number>(37);
-    const [lpIndentDisc1, setLpIndentDisc1] = useState<number>(30);
-    const [lpIndentDisc2, setLpIndentDisc2] = useState<number>(37);
-
-    const [cpStockDisc1, setCpStockDisc1] = useState<number>(30);
-    const [cpStockDisc2, setCpStockDisc2] = useState<number>(37);
-    const [cpIndentDisc1, setCpIndentDisc1] = useState<number>(30);
-    const [cpIndentDisc2, setCpIndentDisc2] = useState<number>(37);
-
-    const getInitialSalesDiscount = (category: string | null, stockStatus: 'READY' | 'INDENT', sku?: string): { d1: number; d2: number } => {
+    const getInitialSalesDiscount = (category: string | null, stockStatus: 'READY' | 'INDENT', sku?: string, price: number = 0): { d1: number; d2: number } => {
         // Untuk kategori PLC dan VSD, diskon awal diset 0% agar harga kustom yang dimasukkan murni menjadi harga Accurate
         if (isPlcOrVsd(category)) {
             return { d1: 0, d2: 0 };
         }
 
-        // Cek apakah SKU memiliki aturan Diskon Produk aktif untuk kondisi stok ini
-        const skuPromo = findApplicableProductDiscount(sku, stockStatus === 'READY' ? 1 : 0, productDiscounts);
-        if (skuPromo && skuPromo.applyMode === 'OVERRIDE') {
-            if (skuPromo.discountType === 'PERCENTAGE') {
-                const tiers = parseStringDiscount(skuPromo.discountFormula || String(skuPromo.discountValue));
-                return { d1: tiers[0] || 0, d2: tiers[1] || 0 };
-            }
-            // FIXED_PRICE / FIXED_AMOUNT sudah diterapkan langsung pada basePrice
-            return { d1: 0, d2: 0 };
-        }
-
-        const mapping = categoryMappings.find(m => m.categoryName === category);
-        const discountType = mapping?.discountType;
-
-        const d1 = (discountType === 'LP' && stockStatus === 'READY') ? lpStockDisc1 :
-                   (discountType === 'LP' && stockStatus === 'INDENT') ? lpIndentDisc1 :
-                   (discountType === 'CP' && stockStatus === 'READY') ? cpStockDisc1 :
-                   (discountType === 'CP' && stockStatus === 'INDENT') ? cpIndentDisc1 :
-                   bulkDisc1;
-        
-        const d2 = (discountType === 'LP' && stockStatus === 'READY') ? lpStockDisc2 :
-                   (discountType === 'LP' && stockStatus === 'INDENT') ? lpIndentDisc2 :
-                   (discountType === 'CP' && stockStatus === 'READY') ? cpStockDisc2 :
-                   (discountType === 'CP' && stockStatus === 'INDENT') ? cpIndentDisc2 :
-                   bulkDisc2;
-
-        return { d1, d2 };
+        const defDisc = getDefaultCategorySalesDiscount(category, stockStatus);
+        const resolved = resolveSalesProductDiscount(
+            price > 0 ? price : 1000000,
+            sku,
+            stockStatus,
+            defDisc.d1,
+            defDisc.d2,
+            productDiscounts
+        );
+        return { d1: resolved.d1, d2: resolved.d2 };
     };
 
     const applyBulkDiscount = () => {
-        setItems(prev => prev.map(item => ({
-            ...item,
-            salesDiscount1: bulkDisc1,
-            salesDiscount2: bulkDisc2
-        })));
-        toast.success(`Diskon masal ${bulkDisc1}% + ${bulkDisc2}% diterapkan ke semua produk.`);
+        let promoProtectedCount = 0;
+        setItems(prev => prev.map(item => {
+            if (isPlcOrVsd(item.category)) return item;
+            const stockStatus: 'READY' | 'INDENT' = item.stockStatus === 'READY' ? 'READY' : 'INDENT';
+            const resolved = resolveSalesProductDiscount(
+                item.price,
+                item.sku,
+                stockStatus,
+                bulkDisc1,
+                bulkDisc2,
+                productDiscounts
+            );
+            if (resolved.promoApplied) promoProtectedCount++;
+            return {
+                ...item,
+                salesDiscount1: resolved.d1,
+                salesDiscount2: resolved.d2,
+                isManualDiscount: false,
+            };
+        }));
+        toast.success(
+            promoProtectedCount > 0
+                ? `Diskon masal ${bulkDisc1}% + ${bulkDisc2}% diterapkan (${promoProtectedCount} SKU mengikuti aturan Diskon Produk aktif).`
+                : `Diskon masal ${bulkDisc1}% + ${bulkDisc2}% diterapkan ke semua produk.`
+        );
     };
 
     const applyCategoryDiscount = () => {
         let lpCount = 0;
         let cpCount = 0;
+        let promoCount = 0;
         setItems(prev => prev.map(item => {
-            if (item.isCustom || item.isNotFound) return item;
+            if (item.isCustom || item.isNotFound || isPlcOrVsd(item.category)) return item;
 
-            const mapping = categoryMappings.find(m => m.categoryName === item.category);
+            const mapping = categoryMappings.find(
+                m => m.categoryName.trim().toLowerCase() === (item.category || '').trim().toLowerCase()
+            );
             const discountType = mapping?.discountType;
-            const isReady = item.stockStatus === 'READY';
+            const stockStatus: 'READY' | 'INDENT' = item.stockStatus === 'READY' ? 'READY' : 'INDENT';
+            const isReady = stockStatus === 'READY';
 
-            let d1 = item.salesDiscount1 || 0;
-            let d2 = item.salesDiscount2 || 0;
+            let targetD1 = item.salesDiscount1 || 0;
+            let targetD2 = item.salesDiscount2 || 0;
 
             if (discountType === 'LP') {
-                if (isReady) {
-                    d1 = lpStockDisc1;
-                    d2 = lpStockDisc2;
-                } else {
-                    d1 = lpIndentDisc1;
-                    d2 = lpIndentDisc2;
-                }
+                targetD1 = isReady ? lpStockDisc1 : lpIndentDisc1;
+                targetD2 = isReady ? lpStockDisc2 : lpIndentDisc2;
                 lpCount++;
             } else if (discountType === 'CP') {
-                if (isReady) {
-                    d1 = cpStockDisc1;
-                    d2 = cpStockDisc2;
-                } else {
-                    d1 = cpIndentDisc1;
-                    d2 = cpIndentDisc2;
-                }
+                targetD1 = isReady ? cpStockDisc1 : cpIndentDisc1;
+                targetD2 = isReady ? cpStockDisc2 : cpIndentDisc2;
                 cpCount++;
             }
 
+            const resolved = resolveSalesProductDiscount(
+                item.price,
+                item.sku,
+                stockStatus,
+                targetD1,
+                targetD2,
+                productDiscounts
+            );
+            if (resolved.promoApplied) promoCount++;
+
             return {
                 ...item,
-                salesDiscount1: d1,
-                salesDiscount2: d2
+                salesDiscount1: resolved.d1,
+                salesDiscount2: resolved.d2,
+                isManualDiscount: false,
             };
         }));
-        toast.success(`Diskon kategori diterapkan: ${lpCount} item Low Voltage & ${cpCount} item Control Product.`);
+        toast.success(
+            promoCount > 0
+                ? `Diskon kategori diterapkan: ${lpCount} LV, ${cpCount} CP (${promoCount} SKU mengikuti aturan Diskon Produk aktif).`
+                : `Diskon kategori diterapkan: ${lpCount} item Low Voltage & ${cpCount} item Control Product.`
+        );
     };
 
     const fetchNextHsq = async () => {
@@ -301,7 +346,8 @@ export default function BulkOrderClient() {
                 return { 
                     ...item, 
                     salesDiscount1: field === 'd1' ? value : item.salesDiscount1,
-                    salesDiscount2: field === 'd2' ? value : item.salesDiscount2
+                    salesDiscount2: field === 'd2' ? value : item.salesDiscount2,
+                    isManualDiscount: true
                 };
             }
             return item;
@@ -349,7 +395,7 @@ export default function BulkOrderClient() {
                     // Create new INDENT row right after the READY row
                     const readyIdx = newList.findIndex(i => i.customId === id);
                     const indentPriceInfo = getPriceInfo(item.price, item.category, 0, item.brand || null, false, item.sku, item.name);
-                    const indentDiscounts = getInitialSalesDiscount(item.category, 'INDENT', item.sku);
+                    const indentDiscounts = getInitialSalesDiscount(item.category, 'INDENT', item.sku, item.price);
                     const isPlcVsd = isPlcOrVsd(item.category);
                     const indentItem: BulkItem = {
                         ...item,
@@ -430,18 +476,41 @@ export default function BulkOrderClient() {
             if (item.isCustom || item.customPrice !== undefined || isPlcOrVsd(item.category)) return item; // Custom products and PLC/VSD items keep their manual price
             
             const isReady = item.stockStatus === 'READY';
+            const stockStatus: 'READY' | 'INDENT' = isReady ? 'READY' : 'INDENT';
             const priceInfo = getPriceInfo(item.price, item.category, isReady ? 100 : 0, item.brand || null, false, item.sku, item.name);
             
             const newFinal = priceInfo.discountedPriceWithPPN;
             const newOriginal = priceInfo.hasDiscount ? priceInfo.originalPriceWithPPN : undefined;
             const newHasDiscount = priceInfo.hasDiscount;
             const newIsCustomerDiscount = priceInfo.isCustomerDiscount;
+
+            let nextD1 = item.salesDiscount1;
+            let nextD2 = item.salesDiscount2;
+
+            // Untuk Sales/Admin: sinkronkan diskon produk SKU jika belum diubah manual di sesi ini
+            if ((userRole === 'SALES' || userRole === 'ADMIN') && !item.isManualDiscount) {
+                const defDisc = getDefaultCategorySalesDiscount(item.category, stockStatus);
+                const resolved = resolveSalesProductDiscount(
+                    item.price,
+                    item.sku,
+                    stockStatus,
+                    defDisc.d1,
+                    defDisc.d2,
+                    productDiscounts
+                );
+                if (resolved.promoApplied) {
+                    nextD1 = resolved.d1;
+                    nextD2 = resolved.d2;
+                }
+            }
             
             if (
                 item.finalPrice !== newFinal || 
                 item.originalPrice !== newOriginal || 
                 item.hasDiscount !== newHasDiscount ||
-                item.isCustomerDiscount !== newIsCustomerDiscount
+                item.isCustomerDiscount !== newIsCustomerDiscount ||
+                item.salesDiscount1 !== nextD1 ||
+                item.salesDiscount2 !== nextD2
             ) {
                 changed = true;
                 return {
@@ -449,7 +518,9 @@ export default function BulkOrderClient() {
                     finalPrice: newFinal,
                     originalPrice: newOriginal,
                     hasDiscount: newHasDiscount,
-                    isCustomerDiscount: newIsCustomerDiscount
+                    isCustomerDiscount: newIsCustomerDiscount,
+                    salesDiscount1: nextD1,
+                    salesDiscount2: nextD2
                 };
             }
             return item;
@@ -458,7 +529,7 @@ export default function BulkOrderClient() {
         if (changed) {
             setItems(updatedItems);
         }
-    }, [customerDiscount, categoryMappings, discountRules, getPriceInfo]);
+    }, [customerDiscount, categoryMappings, discountRules, getPriceInfo, productDiscounts, userRole]);
 
     // Persist items to localStorage on every change
     useEffect(() => {
@@ -638,7 +709,7 @@ export default function BulkOrderClient() {
                 quantity: number,
                 pInfo: ReturnType<typeof getPriceInfo>
             ): BulkItem => {
-                const discounts = getInitialSalesDiscount(product.category, type, product.sku);
+                const discounts = getInitialSalesDiscount(product.category, type, product.sku, product.price);
                 const isPlcVsd = isPlcOrVsd(product.category);
                 return {
                     ...product,
@@ -684,7 +755,8 @@ export default function BulkOrderClient() {
                     newItems[existingMergeIdx] = { ...newItems[existingMergeIdx], qty: newItems[existingMergeIdx].qty + qty };
                 } else {
                     // Hapus baris READY/INDENT lama jika ada (ketika user toggle merge saat sudah ada item)
-                    const discounts = getInitialSalesDiscount(product.category, 'INDENT');
+                    const mergeStockStatus: 'READY' | 'INDENT' = stock > 0 ? 'READY' : 'INDENT';
+                    const discounts = getInitialSalesDiscount(product.category, mergeStockStatus, product.sku, product.price);
                     const isPlcVsd = isPlcOrVsd(product.category);
                     const pInfo = stock > 0 ? readyPriceInfo : indentPriceInfo;
                     itemsToAdd.push({
@@ -694,7 +766,7 @@ export default function BulkOrderClient() {
                         originalPrice: isPlcVsd ? undefined : (pInfo.hasDiscount ? pInfo.originalPriceWithPPN : undefined),
                         hasDiscount: isPlcVsd ? false : pInfo.hasDiscount,
                         isCustomerDiscount: isPlcVsd ? false : pInfo.isCustomerDiscount,
-                        stockStatus: stock > 0 ? 'READY' : 'INDENT',
+                        stockStatus: mergeStockStatus,
                         customId: mergeId,
                         isCustom: false,
                         salesDiscount1: userRole === 'SALES' ? discounts.d1 : undefined,
@@ -752,7 +824,7 @@ export default function BulkOrderClient() {
                 quantity: number,
                 pInfo: ReturnType<typeof getPriceInfo>
             ): BulkItem => {
-                const discounts = getInitialSalesDiscount(product.category, type, product.sku);
+                const discounts = getInitialSalesDiscount(product.category, type, product.sku, product.price);
                 const isPlcVsd = isPlcOrVsd(product.category);
                 return {
                     ...product,
@@ -774,7 +846,8 @@ export default function BulkOrderClient() {
 
             if (mergeAll) {
                 const mergeId = `${product.id}-MERGE`;
-                const discounts = getInitialSalesDiscount(product.category, 'INDENT');
+                const mergeStockStatus: 'READY' | 'INDENT' = stock > 0 ? 'READY' : 'INDENT';
+                const discounts = getInitialSalesDiscount(product.category, mergeStockStatus, product.sku, product.price);
                 const isPlcVsd = isPlcOrVsd(product.category);
                 const pInfo = stock > 0 ? readyPriceInfo : indentPriceInfo;
                 replacementItems.push({
@@ -784,7 +857,7 @@ export default function BulkOrderClient() {
                     originalPrice: isPlcVsd ? undefined : (pInfo.hasDiscount ? pInfo.originalPriceWithPPN : undefined),
                     hasDiscount: isPlcVsd ? false : pInfo.hasDiscount,
                     isCustomerDiscount: isPlcVsd ? false : pInfo.isCustomerDiscount,
-                    stockStatus: stock > 0 ? 'READY' : 'INDENT',
+                    stockStatus: mergeStockStatus,
                     customId: mergeId,
                     isCustom: false,
                     salesDiscount1: userRole === 'SALES' ? discounts.d1 : undefined,
@@ -1200,7 +1273,7 @@ export default function BulkOrderClient() {
                     newItems[readyIdx] = { ...newItems[readyIdx], qty: newReadyQty };
                 } else {
                     const readyPriceInfo = getPriceInfo(item.price, item.category, 100, item.brand || null, false, item.sku, item.name);
-                    const readyDiscounts = getInitialSalesDiscount(item.category, 'READY', item.sku);
+                    const readyDiscounts = getInitialSalesDiscount(item.category, 'READY', item.sku, item.price);
                     const isPlcVsd = isPlcOrVsd(item.category);
                     const newItem: BulkItem = {
                         ...item,
@@ -1229,7 +1302,7 @@ export default function BulkOrderClient() {
                     newItems[indentIdx] = { ...newItems[indentIdx], qty: newIndentQty };
                 } else {
                     const indentPriceInfo = getPriceInfo(item.price, item.category, 0, item.brand || null, false, item.sku, item.name);
-                    const indentDiscounts = getInitialSalesDiscount(item.category, 'INDENT', item.sku);
+                    const indentDiscounts = getInitialSalesDiscount(item.category, 'INDENT', item.sku, item.price);
                     const isPlcVsd = isPlcOrVsd(item.category);
                     const newItem: BulkItem = {
                         ...item,
@@ -1368,6 +1441,9 @@ export default function BulkOrderClient() {
                 name: itemName,
                 brand: item.brand || "",
                 price: item.finalPrice,
+                originalPrice: item.originalPrice,
+                basePrice: item.price,
+                category: item.category || null,
                 image: item.image,
                 availableToSell: item.availableToSell,
                 stockStatus: item.stockStatus
@@ -1933,8 +2009,21 @@ export default function BulkOrderClient() {
                                 </div>
                             )}
                             {!isSearchingSuggestions && suggestions.map((suggestion) => {
-                                const priceInfo = getPriceInfo(suggestion.price, suggestion.category || null, suggestion.availableToSell, null, false, suggestion.sku, suggestion.name);
-                                const salesPrice = Math.ceil(suggestion.price / 1000) * 1000;
+                                const priceInfo = getPriceInfo(suggestion.price, suggestion.category || null, suggestion.availableToSell, suggestion.brand || null, false, suggestion.sku, suggestion.name);
+                                const suggestionStockStatus: 'READY' | 'INDENT' = suggestion.availableToSell > 0 ? 'READY' : 'INDENT';
+                                const defDisc = getDefaultCategorySalesDiscount(suggestion.category, suggestionStockStatus);
+                                const salesResolved = resolveSalesProductDiscount(
+                                    suggestion.price,
+                                    suggestion.sku,
+                                    suggestionStockStatus,
+                                    defDisc.d1,
+                                    defDisc.d2,
+                                    productDiscounts
+                                );
+                                const salesPrice = salesResolved.basePrice;
+                                const isSalesOrAdmin = userRole === 'SALES' || userRole === 'ADMIN';
+                                const showPromoBadge = isSalesOrAdmin ? salesResolved.promoApplied && salesResolved.promoRule : priceInfo.isProductDiscount;
+                                const promoBadgeRule = isSalesOrAdmin ? salesResolved.promoRule : priceInfo.productDiscountRule;
                                 return (
                                     <button
                                         key={suggestion.id}
@@ -1948,22 +2037,40 @@ export default function BulkOrderClient() {
                                         </div>
                                         <div className="flex-1 min-w-0">
                                             <p className="text-sm font-medium text-gray-900 truncate">{suggestion.name}</p>
-                                            <div className="flex items-center gap-2 mt-0.5">
+                                            <div className="flex items-center gap-2 mt-0.5 flex-wrap">
                                                 <p className="text-xs text-gray-500 font-mono bg-gray-100 px-1.5 py-0.5 rounded">SKU: {suggestion.sku}</p>
                                                 <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full ${suggestion.availableToSell > 0 ? 'bg-green-50 text-green-600 border border-green-100' : 'bg-amber-50 text-amber-600 border border-amber-100'}`}>
                                                     {suggestion.availableToSell > 0 ? `Ready: ${suggestion.availableToSell}` : 'Indent'}
                                                 </span>
+                                                {showPromoBadge && promoBadgeRule && (
+                                                    <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-red-600 text-white">
+                                                        {promoBadgeRule.badgeLabel || "Promo"}
+                                                        {promoBadgeRule.discountType === 'PERCENTAGE'
+                                                            ? ` -${promoBadgeRule.discountFormula || promoBadgeRule.discountValue}%`
+                                                            : priceInfo.savingsPercent && priceInfo.savingsPercent > 0
+                                                            ? ` -${priceInfo.savingsPercent}%`
+                                                            : ''}
+                                                    </span>
+                                                )}
                                             </div>
                                             <div className="flex items-center gap-2 mt-1">
-                                                {userRole !== 'SALES' && priceInfo.hasDiscount && priceInfo.isCustomerDiscount && (
-                                                    <span className="text-xs text-gray-400 line-through leading-tight">
-                                                        Rp {priceInfo.originalPriceWithPPN.toLocaleString("id-ID")}
-                                                    </span>
+                                                {isSalesOrAdmin ? (
+                                                    salesResolved.isBasePriceDiscounted && (
+                                                        <span className="text-xs text-gray-400 line-through leading-tight">
+                                                            Rp {salesResolved.normalBasePrice.toLocaleString("id-ID")}
+                                                        </span>
+                                                    )
+                                                ) : (
+                                                    priceInfo.hasDiscount && (priceInfo.isCustomerDiscount || priceInfo.isProductDiscount) && priceInfo.originalPriceWithPPN > priceInfo.discountedPriceWithPPN && (
+                                                        <span className="text-xs text-gray-400 line-through leading-tight">
+                                                            Rp {priceInfo.originalPriceWithPPN.toLocaleString("id-ID")}
+                                                        </span>
+                                                    )
                                                 )}
                                                 <p className="text-xs font-bold text-red-600">
                                                     {isPlcOrVsd(suggestion.category)
                                                         ? "Harga Kustom (wajib input di tabel)"
-                                                        : `Rp ${(userRole === 'SALES' || userRole === 'ADMIN' ? salesPrice : priceInfo.discountedPriceWithPPN).toLocaleString("id-ID")}`
+                                                        : `Rp ${(isSalesOrAdmin ? salesPrice : priceInfo.discountedPriceWithPPN).toLocaleString("id-ID")}`
                                                     }
                                                 </p>
                                             </div>
@@ -2612,37 +2719,71 @@ export default function BulkOrderClient() {
                         <div className="flex-1 overflow-y-auto pr-1">
                             {replaceSuggestions.length > 0 ? (
                                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 pb-2">
-                                    {replaceSuggestions.map((prod) => (
-                                        <button
-                                            key={prod.id}
-                                            onClick={() => handleReplaceSuggestionClick(prod)}
-                                            className="flex flex-col text-left bg-white border border-gray-200 rounded-xl hover:border-red-300 hover:shadow-md transition-all overflow-hidden group"
-                                        >
-                                            <div className="w-full aspect-square bg-gray-50 relative border-b border-gray-100">
-                                                {prod.image ? (
-                                                    <Image src={prod.image} alt={prod.name} fill className="object-cover group-hover:scale-105 transition-transform duration-300" />
-                                                ) : (
-                                                    <div className="w-full h-full flex items-center justify-center text-xs text-gray-400">No Image</div>
-                                                )}
-                                            </div>
-                                            <div className="p-3 flex flex-col flex-1 w-full">
-                                                <p className="text-xs text-gray-500 mb-1">{prod.sku}</p>
-                                                <p className="text-xs font-medium text-gray-900 line-clamp-2 mb-3 leading-tight flex-1">{prod.name}</p>
-                                                
-                                                <div className="flex items-center justify-between mt-auto pt-2 border-t border-gray-50">
-                                                    <p className="text-sm font-bold text-red-600">
-                                                        {isPlcOrVsd(prod.category)
-                                                            ? "Harga Kustom (wajib input di tabel)"
-                                                            : `Rp ${(userRole === 'SALES' || userRole === 'ADMIN' ? Math.ceil(prod.price / 1000) * 1000 : prod.price).toLocaleString('id-ID')}`
-                                                        }
-                                                    </p>
-                                                    <span className={`text-[9px] px-1.5 py-0.5 rounded-full font-medium ${Number(prod.availableToSell || 0) > 0 ? 'bg-green-50 text-green-700' : 'bg-amber-50 text-amber-700'}`}>
-                                                        {Number(prod.availableToSell || 0) > 0 ? 'Ready' : 'Indent'}
-                                                    </span>
+                                    {replaceSuggestions.map((prod) => {
+                                        const prodPriceInfo = getPriceInfo(prod.price, prod.category || null, prod.availableToSell, prod.brand || null, false, prod.sku, prod.name);
+                                        const prodStockStatus: 'READY' | 'INDENT' = Number(prod.availableToSell || 0) > 0 ? 'READY' : 'INDENT';
+                                        const defDisc = getDefaultCategorySalesDiscount(prod.category, prodStockStatus);
+                                        const salesResolved = resolveSalesProductDiscount(
+                                            prod.price,
+                                            prod.sku,
+                                            prodStockStatus,
+                                            defDisc.d1,
+                                            defDisc.d2,
+                                            productDiscounts
+                                        );
+                                        const isSalesOrAdmin = userRole === 'SALES' || userRole === 'ADMIN';
+                                        const showPromoBadge = isSalesOrAdmin ? salesResolved.promoApplied && salesResolved.promoRule : prodPriceInfo.isProductDiscount;
+                                        const promoBadgeRule = isSalesOrAdmin ? salesResolved.promoRule : prodPriceInfo.productDiscountRule;
+
+                                        return (
+                                            <button
+                                                key={prod.id}
+                                                onClick={() => handleReplaceSuggestionClick(prod)}
+                                                className="flex flex-col text-left bg-white border border-gray-200 rounded-xl hover:border-red-300 hover:shadow-md transition-all overflow-hidden group"
+                                            >
+                                                <div className="w-full aspect-square bg-gray-50 relative border-b border-gray-100">
+                                                    {showPromoBadge && promoBadgeRule && (
+                                                        <span className="absolute top-2 left-2 z-10 text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-red-600 text-white shadow-xs">
+                                                            {promoBadgeRule.badgeLabel || "Promo"}
+                                                            {promoBadgeRule.discountType === 'PERCENTAGE'
+                                                                ? ` -${promoBadgeRule.discountFormula || promoBadgeRule.discountValue}%`
+                                                                : prodPriceInfo.savingsPercent && prodPriceInfo.savingsPercent > 0
+                                                                ? ` -${prodPriceInfo.savingsPercent}%`
+                                                                : ''}
+                                                        </span>
+                                                    )}
+                                                    {prod.image ? (
+                                                        <Image src={prod.image} alt={prod.name} fill className="object-cover group-hover:scale-105 transition-transform duration-300" />
+                                                    ) : (
+                                                        <div className="w-full h-full flex items-center justify-center text-xs text-gray-400">No Image</div>
+                                                    )}
                                                 </div>
-                                            </div>
-                                        </button>
-                                    ))}
+                                                <div className="p-3 flex flex-col flex-1 w-full">
+                                                    <p className="text-xs text-gray-500 mb-1">{prod.sku}</p>
+                                                    <p className="text-xs font-medium text-gray-900 line-clamp-2 mb-3 leading-tight flex-1">{prod.name}</p>
+                                                    
+                                                    <div className="flex items-center justify-between mt-auto pt-2 border-t border-gray-50">
+                                                        <div className="flex flex-col">
+                                                            {!isPlcOrVsd(prod.category) && (isSalesOrAdmin ? salesResolved.isBasePriceDiscounted : prodPriceInfo.hasDiscount && (prodPriceInfo.isCustomerDiscount || prodPriceInfo.isProductDiscount) && prodPriceInfo.originalPriceWithPPN > prodPriceInfo.discountedPriceWithPPN) && (
+                                                                <span className="text-[10px] text-gray-400 line-through leading-tight">
+                                                                    Rp {(isSalesOrAdmin ? salesResolved.normalBasePrice : prodPriceInfo.originalPriceWithPPN).toLocaleString('id-ID')}
+                                                                </span>
+                                                            )}
+                                                            <p className="text-sm font-bold text-red-600">
+                                                                {isPlcOrVsd(prod.category)
+                                                                    ? "Harga Kustom (wajib input di tabel)"
+                                                                    : `Rp ${(isSalesOrAdmin ? salesResolved.basePrice : prodPriceInfo.discountedPriceWithPPN).toLocaleString('id-ID')}`
+                                                                }
+                                                            </p>
+                                                        </div>
+                                                        <span className={`text-[9px] px-1.5 py-0.5 rounded-full font-medium ${Number(prod.availableToSell || 0) > 0 ? 'bg-green-50 text-green-700' : 'bg-amber-50 text-amber-700'}`}>
+                                                            {Number(prod.availableToSell || 0) > 0 ? 'Ready' : 'Indent'}
+                                                        </span>
+                                                    </div>
+                                                </div>
+                                            </button>
+                                        );
+                                    })}
                                 </div>
                             ) : replaceInput.trim().length >= 2 && !isSearchingReplace ? (
                                 <div className="py-8 text-center text-sm text-gray-500 bg-gray-50 rounded-lg border border-gray-100">
@@ -2709,6 +2850,14 @@ function SortableRow({ item, updateQty, updateQtyDirect, removeItem, onRequestDe
     const discountedPrice = basePrice - (basePrice * combined);
     const effectiveStock = item.stockStatus === 'READY' ? 1 : item.stockStatus === 'INDENT' ? 0 : (item.availableToSell || 0);
     const skuPromo = findApplicableProductDiscount(item.sku, effectiveStock, productDiscounts);
+    const normalSalesBasePrice = item.price > 0 ? Math.ceil(item.price / 1000) * 1000 : 0;
+    const isSalesBasePromoDiscounted =
+        (userRole === 'SALES' || userRole === 'ADMIN') &&
+        !isPlcOrVsd(item.category) &&
+        !item.customPrice &&
+        !!skuPromo &&
+        basePrice > 0 &&
+        basePrice < normalSalesBasePrice;
 
     const {
         attributes,
@@ -2759,6 +2908,11 @@ function SortableRow({ item, updateQty, updateQtyDirect, removeItem, onRequestDe
                     {userRole !== 'SALES' && userRole !== 'ADMIN' && item.hasDiscount && ((isLoggedIn && item.isCustomerDiscount) || skuPromo) && item.originalPrice && (
                         <span className="text-[10px] text-gray-400 line-through leading-tight whitespace-nowrap">
                             Rp {item.originalPrice.toLocaleString("id-ID")}
+                        </span>
+                    )}
+                    {isSalesBasePromoDiscounted && (
+                        <span className="text-[10px] text-gray-400 line-through leading-tight whitespace-nowrap">
+                            Rp {normalSalesBasePrice.toLocaleString("id-ID")}
                         </span>
                     )}
                     {(userRole === 'SALES' || userRole === 'ADMIN') && isPlcOrVsd(item.category) ? (
