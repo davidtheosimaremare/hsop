@@ -2,7 +2,7 @@
 
 import React from "react";
 import ProductCard from "@/components/public/ProductCard";
-import PromoBadge from "@/components/public/PromoBadge";
+import PromoBadge, { VipBadge } from "@/components/public/PromoBadge";
 import { ChevronRight, ShoppingCart } from "lucide-react";
 import Link from "next/link";
 import Image from "next/image";
@@ -102,10 +102,21 @@ export default function ProductGridSection({
                         ) : (
                             /* Default Featured Product Card */
                             <div className="group bg-white/60 backdrop-blur-xl rounded-3xl border border-white/80 overflow-hidden shadow-[0_8px_30px_rgb(0,0,0,0.04)] hover:shadow-[0_20px_40px_rgb(220,38,38,0.12)] hover:-translate-y-2 transition-all duration-500 flex flex-col relative h-full">
-                                <div className="absolute top-6 left-6 z-10">
-                                    {!featuredPriceInfo.isHidden && featuredPriceInfo.isProductDiscount ? (
-                                        <PromoBadge
-                                            label={featuredPriceInfo.productDiscountLabel}
+                                <div className="absolute top-6 left-6 z-10 flex flex-col items-start gap-1.5">
+                                    {!featuredPriceInfo.isHidden && (featuredPriceInfo.isProductDiscount || (!!featuredPriceInfo.matchedProductDiscountRule && featuredPriceInfo.hasDiscount)) ? (
+                                        <>
+                                            <PromoBadge
+                                                label={featuredPriceInfo.productDiscountLabel || featuredPriceInfo.matchedProductDiscountRule?.badgeLabel}
+                                                savingsPercent={featuredPriceInfo.savingsPercent}
+                                                size="md"
+                                            />
+                                            {featuredPriceInfo.isCustomerDiscount && (
+                                                <VipBadge label="Harga VIP" showPercent={false} size="xs" />
+                                            )}
+                                        </>
+                                    ) : !featuredPriceInfo.isHidden && featuredPriceInfo.isCustomerDiscount && featuredPriceInfo.hasDiscount ? (
+                                        <VipBadge
+                                            label="Diskon VIP"
                                             savingsPercent={featuredPriceInfo.savingsPercent}
                                             size="md"
                                         />
@@ -155,13 +166,22 @@ export default function ProductGridSection({
                                                         <span className="text-[9px] text-gray-400 font-black uppercase tracking-[0.2em] mb-1">
                                                             {featuredPriceInfo.isProductDiscount
                                                                 ? featuredPriceInfo.productDiscountLabel || "Harga Promo"
+                                                                : featuredPriceInfo.isCustomerDiscount
+                                                                ? "Harga VIP Customer"
                                                                 : "Starting From"}
                                                         </span>
-                                                        {(featuredPriceInfo.isCustomerDiscount || featuredPriceInfo.isProductDiscount) &&
+                                                        {featuredPriceInfo.hasDiscount &&
                                                             featuredPriceInfo.originalPriceWithPPN > featuredPriceInfo.discountedPriceWithPPN && (
-                                                            <span className="text-xs text-slate-400 line-through font-semibold">
-                                                                Rp {new Intl.NumberFormat("id-ID").format(Math.round(featuredPriceInfo.originalPriceWithPPN))}
-                                                            </span>
+                                                            <div className="flex items-center gap-1.5">
+                                                                <span className="text-xs text-slate-400 line-through font-semibold">
+                                                                    Rp {new Intl.NumberFormat("id-ID").format(Math.round(featuredPriceInfo.originalPriceWithPPN))}
+                                                                </span>
+                                                                {featuredPriceInfo.savingsPercent && featuredPriceInfo.savingsPercent > 0 ? (
+                                                                    <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-red-50 text-red-600 leading-none">
+                                                                        -{featuredPriceInfo.savingsPercent}%
+                                                                    </span>
+                                                                ) : null}
+                                                            </div>
                                                         )}
                                                         <span className="text-2xl font-black text-red-600 tracking-tighter">
                                                             Rp {new Intl.NumberFormat("id-ID").format(Math.round(

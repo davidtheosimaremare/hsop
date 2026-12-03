@@ -53,7 +53,9 @@ export interface PriceInfo {
     isProductDiscount?: boolean;
     productDiscountLabel?: string | null;
     productDiscountRule?: ProductDiscountRule | null;
+    matchedProductDiscountRule?: ProductDiscountRule | null;
     productDiscountStockCondition?: ProductDiscountStockCondition | null;
+    prePromoPriceWithPPN?: number;
     savingsPercent?: number;
     discounts: number[];
     discountStr?: string;
@@ -406,9 +408,8 @@ export function resolveSalesProductDiscount(
         };
     }
 
-    const defaultNet = normalBasePrice * (1 - (defaultD1 || 0) / 100) * (1 - (defaultD2 || 0) / 100);
     const promoCalc = applyProductDiscountToPrice(productPrice, promoRule, 1.11);
-    const mode: ProductDiscountApplyMode = promoRule.applyMode || "OVERRIDE";
+    const mode: ProductDiscountApplyMode = promoRule.applyMode || "STACK";
 
     const applyDirectPromo = (): SalesProductDiscountResolution => {
         if (promoRule.discountType === "PERCENTAGE") {
@@ -463,25 +464,8 @@ export function resolveSalesProductDiscount(
         return applyDirectPromo();
     }
 
-    if (mode === "BEST_PRICE") {
-        const direct = applyDirectPromo();
-        if (!direct.promoApplied) return direct;
-        const promoNet = direct.basePrice * (1 - direct.d1 / 100) * (1 - direct.d2 / 100);
-        if (promoNet < defaultNet) {
-            return direct;
-        }
-        return {
-            basePrice: normalBasePrice,
-            normalBasePrice,
-            d1: defaultD1,
-            d2: defaultD2,
-            promoApplied: false,
-            promoRule: null,
-            isBasePriceDiscounted: false,
-        };
-    }
-
-    // mode === "STACK"
+    // mode === "STACK" atau "BEST_PRICE":
+    // Harga promo / potongan / persentase produk DIGABUNG dengan diskon default kategori atau diskon customer/sales!
     if (promoRule.discountType === "PERCENTAGE") {
         const promoEffPct = computeCombinedDiscountPercent(promoRule.discountFormula || promoRule.discountValue);
         if (promoEffPct <= 0) {
@@ -530,34 +514,19 @@ export function resolveSalesProductDiscount(
         };
     }
 
-    if (promoRule.discountType === "FIXED_AMOUNT") {
-        const promoBase = Math.round(promoCalc.discountedBase);
-        if (promoBase < normalBasePrice) {
-            return {
-                basePrice: promoBase,
-                normalBasePrice,
-                d1: defaultD1,
-                d2: defaultD2,
-                promoApplied: true,
-                promoRule,
-                isBasePriceDiscounted: true,
-            };
-        }
-    }
-
-    if (promoRule.discountType === "FIXED_PRICE") {
-        const promoBase = Math.round(promoCalc.discountedBase);
-        if (promoBase < defaultNet) {
-            return {
-                basePrice: promoBase,
-                normalBasePrice,
-                d1: 0,
-                d2: 0,
-                promoApplied: true,
-                promoRule,
-                isBasePriceDiscounted: true,
-            };
-        }
+    // FIXED_AMOUNT atau FIXED_PRICE:
+    // Ganti / potong harga dasar menjadi promoBase, lalu TETAP kenakan defaultD1 + defaultD2 (diskon kategori / sales / customer)
+    const promoBase = Math.round(promoCalc.discountedBase);
+    if (promoBase < normalBasePrice) {
+        return {
+            basePrice: promoBase,
+            normalBasePrice,
+            d1: defaultD1,
+            d2: defaultD2,
+            promoApplied: true,
+            promoRule,
+            isBasePriceDiscounted: true,
+        };
     }
 
     return {
@@ -691,6 +660,7 @@ export function calculatePriceInfo(
         finalPrice = finalPrice * (1 - d / 100);
     }
     let finalPriceWithPPN = toPriceWithPPN(finalPrice, PPN);
+    const prePromoPriceWithPPN = finalPriceWithPPN;
     let isCustomerDiscount = !!(ruleName && ruleName.toLowerCase().includes("customer"));
     let discountStr: string | undefined = discounts.length > 0 ? discounts.join("+") : undefined;
 
@@ -701,31 +671,50 @@ export function calculatePriceInfo(
 
     const matchedSkuRule = findApplicableProductDiscount(productSku, availableToSell, productDiscounts);
     if (matchedSkuRule && basePrice > 0) {
-        const applyMode: ProductDiscountApplyMode = matchedSkuRule.applyMode || "OVERRIDE";
+        const applyMode: ProductDiscountApplyMode = matchedSkuRule.applyMode || "STACK";
 
-        if (applyMode === "STACK") {
-            if (matchedSkuRule.discountType === "FIXED_PRICE") {
-                const direct = applyProductDiscountToPrice(basePrice, matchedSkuRule, PPN);
-                if (direct.discountedBase < finalPrice || direct.discountedWithPPN < finalPriceWithPPN) {
-                    finalPrice = direct.discountedBase;
-                    finalPriceWithPPN = direct.discountedWithPPN;
-                    isProductDiscount = true;
-                    appliedProductRule = matchedSkuRule;
-                    productDiscountLabel = matchedSkuRule.badgeLabel?.trim() || "Promo";
-                    ruleName = productDiscountLabel;
-                    discounts = direct.appliedPercents;
-                    discountStr = direct.appliedDiscountStr;
+        if (applyMode === "OVERRIDE") {
+            // Mode Harga Nett Final: mengganti diskon kategori/customer sepenuhnya (tidak ditambah LP/CP/Customer lagi)
+            const promo = applyProductDiscountToPrice(basePrice, matchedSkuRule, PPN);
+            const isActuallyDiscounted = promo.discountedBase < basePrice || promo.discountedWithPPN < originalPriceWithPPN;
+
+            if (isActuallyDiscounted) {
+                finalPrice = promo.discountedBase;
+                finalPriceWithPPN = promo.discountedWithPPN;
+                isProductDiscount = true;
+                isCustomerDiscount = false;
+                appliedProductRule = matchedSkuRule;
+                productDiscountLabel = matchedSkuRule.badgeLabel?.trim() || "Promo";
+                discounts = promo.appliedPercents;
+                discountStr = promo.appliedDiscountStr;
+                ruleName = productDiscountLabel;
+            }
+        } else {
+            // Mode STACK & BEST_PRICE:
+            // Terapkan diskon produk (FIXED_PRICE / FIXED_AMOUNT / PERCENTAGE) ke harga dasar,
+            // kemudian TETAP kenakan diskon default kategori (misal LP 30+30%, CP 30+20%) atau diskon customer (VIP)!
+            const promoOnBase = applyProductDiscountToPrice(basePrice, matchedSkuRule, PPN);
+            const isPromoDiscountingBase =
+                promoOnBase.discountedBase < basePrice || promoOnBase.discountedWithPPN < originalPriceWithPPN;
+
+            if (isPromoDiscountingBase) {
+                let combinedPrice = promoOnBase.discountedBase;
+                for (const d of discounts) {
+                    combinedPrice = combinedPrice * (1 - d / 100);
                 }
-            } else {
-                const stacked = applyProductDiscountToPrice(finalPrice, matchedSkuRule, PPN);
-                if (stacked.discountedBase < finalPrice || stacked.discountedWithPPN < finalPriceWithPPN) {
-                    finalPrice = stacked.discountedBase;
-                    finalPriceWithPPN = stacked.discountedWithPPN;
+                const combinedPriceWithPPN =
+                    discounts.length === 0
+                        ? promoOnBase.discountedWithPPN
+                        : toPriceWithPPN(combinedPrice, PPN);
+
+                if (combinedPrice < finalPrice || combinedPriceWithPPN < finalPriceWithPPN) {
+                    finalPrice = combinedPrice;
+                    finalPriceWithPPN = combinedPriceWithPPN;
                     isProductDiscount = true;
                     appliedProductRule = matchedSkuRule;
                     productDiscountLabel = matchedSkuRule.badgeLabel?.trim() || "Promo";
                     if (matchedSkuRule.discountType === "PERCENTAGE") {
-                        discounts = [...discounts, ...stacked.appliedPercents];
+                        discounts = [...discounts, ...promoOnBase.appliedPercents];
                         discountStr = discounts.join("+");
                     } else {
                         const combinedPct = basePrice > 0
@@ -736,25 +725,6 @@ export function calculatePriceInfo(
                     }
                     ruleName = ruleName ? `${ruleName} + ${productDiscountLabel}` : productDiscountLabel;
                 }
-            }
-        } else {
-            // OVERRIDE or BEST_PRICE
-            const promo = applyProductDiscountToPrice(basePrice, matchedSkuRule, PPN);
-            const isActuallyDiscounted = promo.discountedBase < basePrice || promo.discountedWithPPN < originalPriceWithPPN;
-            const shouldApply =
-                isActuallyDiscounted &&
-                (applyMode === "OVERRIDE" || promo.discountedBase < finalPrice || promo.discountedWithPPN < finalPriceWithPPN);
-
-            if (shouldApply) {
-                finalPrice = promo.discountedBase;
-                finalPriceWithPPN = promo.discountedWithPPN;
-                isProductDiscount = true;
-                isCustomerDiscount = false;
-                appliedProductRule = matchedSkuRule;
-                productDiscountLabel = matchedSkuRule.badgeLabel?.trim() || "Promo";
-                discounts = promo.appliedPercents;
-                discountStr = promo.appliedDiscountStr;
-                ruleName = productDiscountLabel;
             }
         }
     }
@@ -774,7 +744,9 @@ export function calculatePriceInfo(
         isProductDiscount,
         productDiscountLabel,
         productDiscountRule: appliedProductRule,
-        productDiscountStockCondition: appliedProductRule?.stockCondition || null,
+        matchedProductDiscountRule: matchedSkuRule,
+        productDiscountStockCondition: (appliedProductRule || matchedSkuRule)?.stockCondition || null,
+        prePromoPriceWithPPN,
         savingsPercent,
         discounts,
         discountStr,

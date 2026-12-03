@@ -7,7 +7,7 @@ import Image from "next/image";
 import { useCart } from "@/lib/useCart";
 import { getProductSlug } from "@/lib/utils";
 import { usePricing } from "@/lib/PricingContext";
-import PromoBadge from "@/components/public/PromoBadge";
+import PromoBadge, { VipBadge } from "@/components/public/PromoBadge";
 
 interface Product {
     id: number;
@@ -31,6 +31,10 @@ export default function ProductCard({ product, variant = 'default' }: ProductCar
     const [isAdded, setIsAdded] = useState(false);
 
     const priceInfo = getPriceInfo(product.price, product.category || null, product.availableToSell, product.brand || null, true, product.sku, product.name);
+    const activePromoRule = priceInfo.productDiscountRule || (priceInfo.hasDiscount ? priceInfo.matchedProductDiscountRule : null);
+    const hasPromoTag = !priceInfo.isHidden && (priceInfo.isProductDiscount || (!!priceInfo.matchedProductDiscountRule && priceInfo.hasDiscount));
+    const hasVipTag = !priceInfo.isHidden && priceInfo.isCustomerDiscount && priceInfo.hasDiscount;
+    const showStrikePrice = !priceInfo.isHidden && priceInfo.hasDiscount && priceInfo.originalPriceWithPPN > priceInfo.discountedPriceWithPPN;
 
     const formatPrice = (price: number) => {
         return new Intl.NumberFormat("id-ID").format(Math.round(price));
@@ -61,16 +65,26 @@ export default function ProductCard({ product, variant = 'default' }: ProductCar
 
     if (variant === 'compact') {
         return (
-            <div className={`group bg-white rounded-2xl border ${!priceInfo.isHidden && priceInfo.isProductDiscount ? 'border-red-200/80' : 'border-slate-100'} overflow-hidden hover:-translate-y-1 hover:shadow-xl hover:border-red-500/20 transition-all duration-300 flex flex-col h-full shadow-sm min-h-0`}>
+            <div className={`group bg-white rounded-2xl border ${hasPromoTag ? 'border-red-200/80' : hasVipTag ? 'border-amber-200/80' : 'border-slate-100'} overflow-hidden hover:-translate-y-1 hover:shadow-xl hover:border-red-500/20 transition-all duration-300 flex flex-col h-full shadow-sm min-h-0`}>
                 {/* Product Image - Flexible & Larger */}
                 <Link prefetch={false} href={`/produk/${getProductSlug(product as any)}`} className="block relative flex-1 min-h-0 overflow-hidden bg-slate-50/40">
-                    {!priceInfo.isHidden && priceInfo.isProductDiscount && (
-                        <div className="absolute top-2 left-2 z-10">
-                            <PromoBadge
-                                label={priceInfo.productDiscountLabel}
-                                savingsPercent={priceInfo.savingsPercent}
-                                size="xs"
-                            />
+                    {(hasPromoTag || hasVipTag) && (
+                        <div className="absolute top-2 left-2 z-10 flex flex-col items-start gap-1">
+                            {hasPromoTag ? (
+                                <PromoBadge
+                                    label={priceInfo.productDiscountLabel || activePromoRule?.badgeLabel}
+                                    savingsPercent={priceInfo.savingsPercent}
+                                    size="xs"
+                                />
+                            ) : null}
+                            {hasVipTag ? (
+                                <VipBadge
+                                    label={hasPromoTag ? "Harga VIP" : "Diskon VIP"}
+                                    savingsPercent={priceInfo.savingsPercent}
+                                    showPercent={!hasPromoTag}
+                                    size="xs"
+                                />
+                            ) : null}
                         </div>
                     )}
                     <div className="h-full w-full relative p-2 transition-transform duration-500 group-hover:scale-105">
@@ -106,10 +120,17 @@ export default function ProductCard({ product, variant = 'default' }: ProductCar
                             <div className="flex flex-col">
                                 {priceInfo.isHidden ? null : priceInfo.hasDiscount ? (
                                     <>
-                                        {(priceInfo.isCustomerDiscount || priceInfo.isProductDiscount) && priceInfo.originalPriceWithPPN > priceInfo.discountedPriceWithPPN && (
-                                            <p className="text-[9px] text-gray-400 line-through">
-                                                Rp {formatPrice(priceInfo.originalPriceWithPPN)}
-                                            </p>
+                                        {showStrikePrice && (
+                                            <div className="flex items-center gap-1 flex-wrap">
+                                                <p className="text-[9px] text-slate-400 line-through font-medium">
+                                                    Rp {formatPrice(priceInfo.originalPriceWithPPN)}
+                                                </p>
+                                                {priceInfo.savingsPercent && priceInfo.savingsPercent > 0 ? (
+                                                    <span className="text-[8px] font-extrabold px-1 py-0.5 rounded bg-red-50 text-red-600 leading-none">
+                                                        -{priceInfo.savingsPercent}%
+                                                    </span>
+                                                ) : null}
+                                            </div>
                                         )}
                                         <p className="text-[13px] font-black text-red-600 tracking-tighter">
                                             Rp {formatPrice(priceInfo.discountedPriceWithPPN)}
@@ -155,16 +176,26 @@ export default function ProductCard({ product, variant = 'default' }: ProductCar
 
     // Default Variant (Normal Layout)
     return (
-        <div className={`group bg-white rounded-2xl border ${!priceInfo.isHidden && priceInfo.isProductDiscount ? 'border-red-200/80' : 'border-slate-150'} overflow-hidden hover:-translate-y-1 hover:shadow-xl hover:border-red-500/20 transition-all duration-300 flex flex-col h-full shadow-xs`}>
+        <div className={`group bg-white rounded-2xl border ${hasPromoTag ? 'border-red-200/80' : hasVipTag ? 'border-amber-200/80' : 'border-slate-150'} overflow-hidden hover:-translate-y-1 hover:shadow-xl hover:border-red-500/20 transition-all duration-300 flex flex-col h-full shadow-xs`}>
             {/* Product Image - Larger */}
             <Link prefetch={false} href={`/produk/${getProductSlug(product as any)}`} className="block relative overflow-hidden bg-slate-50/40">
-                {!priceInfo.isHidden && priceInfo.isProductDiscount && (
-                    <div className="absolute top-2.5 left-2.5 z-10">
-                        <PromoBadge
-                            label={priceInfo.productDiscountLabel}
-                            savingsPercent={priceInfo.savingsPercent}
-                            size="sm"
-                        />
+                {(hasPromoTag || hasVipTag) && (
+                    <div className="absolute top-2.5 left-2.5 z-10 flex flex-col items-start gap-1">
+                        {hasPromoTag ? (
+                            <PromoBadge
+                                label={priceInfo.productDiscountLabel || activePromoRule?.badgeLabel}
+                                savingsPercent={priceInfo.savingsPercent}
+                                size="sm"
+                            />
+                        ) : null}
+                        {hasVipTag ? (
+                            <VipBadge
+                                label={hasPromoTag ? "Harga VIP" : "Diskon VIP"}
+                                savingsPercent={priceInfo.savingsPercent}
+                                showPercent={!hasPromoTag}
+                                size={hasPromoTag ? "xs" : "sm"}
+                            />
+                        ) : null}
                     </div>
                 )}
                 <div className="aspect-square relative p-3 transition-transform duration-500 group-hover:scale-104">
@@ -216,7 +247,7 @@ export default function ProductCard({ product, variant = 'default' }: ProductCar
                                 <div className="flex flex-col min-w-0">
                                     {priceInfo.hasDiscount ? (
                                         <>
-                                            {(priceInfo.isCustomerDiscount || priceInfo.isProductDiscount) && priceInfo.originalPriceWithPPN > priceInfo.discountedPriceWithPPN && (
+                                            {showStrikePrice && (
                                                 <div className="flex items-center gap-1.5 flex-wrap">
                                                     <p className="text-[11px] md:text-xs text-slate-400 line-through font-medium">
                                                         Rp {formatPrice(priceInfo.originalPriceWithPPN)}

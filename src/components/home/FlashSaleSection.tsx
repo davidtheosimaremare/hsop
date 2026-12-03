@@ -7,7 +7,7 @@ import { Zap, ChevronRight, Plus, Check, Clock, CalendarClock } from "lucide-rea
 import { useCart } from "@/lib/useCart";
 import { usePricing } from "@/lib/PricingContext";
 import { getProductSlug, cn } from "@/lib/utils";
-import PromoBadge, { formatPromoDateId, getPromoTagTheme } from "@/components/public/PromoBadge";
+import PromoBadge, { VipBadge, formatPromoDateId, getPromoTagTheme } from "@/components/public/PromoBadge";
 
 export interface FlashSaleProductItem {
     id: string | number;
@@ -48,18 +48,24 @@ export default function FlashSaleSection({
                     product.sku,
                     product.name
                 );
-                return { product, priceInfo };
+                const promoRule = priceInfo.productDiscountRule || priceInfo.matchedProductDiscountRule || null;
+                const promoLabel = (priceInfo.productDiscountLabel || promoRule?.badgeLabel || "Promo").trim() || "Promo";
+                return { product, priceInfo, promoRule, promoLabel };
             })
-            .filter(({ priceInfo }) => !priceInfo.isHidden && priceInfo.isProductDiscount && priceInfo.hasDiscount);
+            .filter(
+                ({ priceInfo, promoRule }) =>
+                    !priceInfo.isHidden &&
+                    (priceInfo.isProductDiscount || !!promoRule) &&
+                    priceInfo.hasDiscount
+            );
     }, [products, getPriceInfo]);
 
     const uniqueTags = useMemo(() => {
         const seen = new Map<string, string>();
-        for (const { priceInfo } of enrichedProducts) {
-            const label = (priceInfo.productDiscountLabel || "Promo").trim() || "Promo";
-            const key = label.toLowerCase();
+        for (const { promoLabel } of enrichedProducts) {
+            const key = promoLabel.toLowerCase();
             if (!seen.has(key)) {
-                seen.set(key, label);
+                seen.set(key, promoLabel);
             }
         }
         return Array.from(seen.values()).sort((a, b) => {
@@ -75,12 +81,12 @@ export default function FlashSaleSection({
             selectedTag === "ALL"
                 ? enrichedProducts
                 : enrichedProducts.filter(
-                      ({ priceInfo }) =>
-                          (priceInfo.productDiscountLabel || "Promo").trim().toLowerCase() ===
-                          selectedTag.toLowerCase()
+                      ({ promoLabel }) => promoLabel.toLowerCase() === selectedTag.toLowerCase()
                   );
-        return filtered.slice(0, 8);
+        return filtered.slice(0, 12);
     }, [enrichedProducts, selectedTag]);
+
+    const displayTotalCount = totalCount > products.length ? totalCount : enrichedProducts.length;
 
     if (enrichedProducts.length === 0) {
         return null;
@@ -169,7 +175,7 @@ export default function FlashSaleSection({
                                     </span>
                                     <span>{primaryTitle}</span>
                                     <span className="hidden sm:inline-flex items-center px-2.5 py-0.5 rounded-full bg-yellow-300 text-red-900 text-xs font-black tracking-wide">
-                                        {totalCount} Produk
+                                        {displayTotalCount} Produk
                                     </span>
                                 </h2>
 
@@ -205,10 +211,7 @@ export default function FlashSaleSection({
                                 </button>
                                 {uniqueTags.map((tag) => {
                                     const count = enrichedProducts.filter(
-                                        ({ priceInfo }) =>
-                                            (priceInfo.productDiscountLabel || "Promo")
-                                                .trim()
-                                                .toLowerCase() === tag.toLowerCase()
+                                        ({ promoLabel }) => promoLabel.toLowerCase() === tag.toLowerCase()
                                     ).length;
                                     const isActive = selectedTag.toLowerCase() === tag.toLowerCase();
                                     return (
@@ -234,14 +237,15 @@ export default function FlashSaleSection({
                     {/* Flash Sale Product Grid */}
                     <div className="p-4 sm:p-5 md:p-6 bg-gradient-to-b from-red-50/35 to-white">
                         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4">
-                            {visibleItems.map(({ product, priceInfo }) => {
+                            {visibleItems.map(({ product, priceInfo, promoRule, promoLabel }) => {
                                 const isAdded = !!addedMap[String(product.id)];
                                 const savingsRp = Math.max(
                                     0,
                                     priceInfo.originalPriceWithPPN - priceInfo.discountedPriceWithPPN
                                 );
-                                const endLabel = formatPromoDateId(priceInfo.productDiscountRule?.endDate);
-                                const theme = getPromoTagTheme(priceInfo.productDiscountLabel);
+                                const endLabel = formatPromoDateId(promoRule?.endDate);
+                                const theme = getPromoTagTheme(promoLabel);
+                                const isVipBetter = priceInfo.isCustomerDiscount && !priceInfo.isProductDiscount;
 
                                 return (
                                     <div
@@ -254,12 +258,15 @@ export default function FlashSaleSection({
                                             href={`/produk/${getProductSlug(product as any)}`}
                                             className="block relative overflow-hidden bg-slate-50/40"
                                         >
-                                            <div className="absolute top-2.5 left-2.5 z-10">
+                                            <div className="absolute top-2.5 left-2.5 z-10 flex flex-col items-start gap-1">
                                                 <PromoBadge
-                                                    label={priceInfo.productDiscountLabel}
+                                                    label={promoLabel}
                                                     savingsPercent={priceInfo.savingsPercent}
                                                     size="sm"
                                                 />
+                                                {isVipBetter && (
+                                                    <VipBadge label="Harga VIP" showPercent={false} size="xs" />
+                                                )}
                                             </div>
 
                                             <div className="aspect-square relative p-3 transition-transform duration-500 group-hover:scale-105">

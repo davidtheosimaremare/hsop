@@ -320,7 +320,7 @@ export default async function Home() {
       });
 
       totalPromoCount = matchedWithRule.length;
-      flashSaleProducts = matchedWithRule.slice(0, 16).map((m) => m.product);
+      flashSaleProducts = matchedWithRule.slice(0, 40).map((m) => m.product);
 
       const endDates = matchedWithRule
         .map((m) => m.rule.endDate?.trim())

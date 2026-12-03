@@ -222,9 +222,10 @@ export default function BulkOrderClient() {
         const rowD1 = item.salesDiscount1 || 0;
         const rowD2 = item.salesDiscount2 || 0;
         const hasRowDiscount = rowD1 > 0 || rowD2 > 0;
-        // Evaluasi promo terhadap diskon aktual baris (rowD1, rowD2) agar:
-        // - Saat kolom diskon kosong (0% + 0%), promo FIXED_PRICE / FIXED_AMOUNT langsung aktif di semua mode
-        // - Saat baris punya diskon sales (misal 30+37%), BEST_PRICE membandingkan terhadap diskon baris tsb
+        // Evaluasi promo terhadap diskon aktual baris (rowD1, rowD2):
+        // - Mode STACK / BEST_PRICE: FIXED_PRICE & FIXED_AMOUNT mengganti harga dasar menjadi harga promo
+        //   dan TETAP dikenakan diskon baris (rowD1 + rowD2).
+        // - Mode OVERRIDE: mengganti harga dasar / diskon sepenuhnya (harga nett final).
         const resolved = resolveSalesProductDiscount(
             item.price,
             item.sku,
@@ -234,26 +235,7 @@ export default function BulkOrderClient() {
             productDiscounts
         );
 
-        // Cegah double-discount jika BEST_PRICE/STACK memilih FIXED_PRICE sementara baris punya diskon > 0
-        if (
-            resolved.promoApplied &&
-            resolved.isBasePriceDiscounted &&
-            resolved.promoRule?.discountType === 'FIXED_PRICE' &&
-            resolved.promoRule?.applyMode !== 'OVERRIDE' &&
-            hasRowDiscount
-        ) {
-            return {
-                basePrice: normalBasePrice,
-                normalBasePrice,
-                d1: rowD1,
-                d2: rowD2,
-                promoApplied: false,
-                promoRule: null,
-                isBasePriceDiscounted: false,
-            };
-        }
-
-        // Jika baris secara eksplisit cocok dengan diskon persentase promo langsung (misal setelah klik "Pakai Flash Sale")
+        // Jika baris secara eksplisit cocok dengan diskon persentase promo langsung
         if (!resolved.promoApplied && hasRowDiscount) {
             const direct = resolveSalesProductDiscount(item.price, item.sku, stockStatus, 0, 0, productDiscounts);
             if (
@@ -309,14 +291,14 @@ export default function BulkOrderClient() {
                     : (item.availableToSell || 0) > 0
                     ? 'READY'
                     : 'INDENT';
-            // Evaluasi promo langsung terhadap 0% + 0% agar harga/persen promo langsung terpakai
-            const direct = resolveSalesProductDiscount(item.price, item.sku, stockStatus, 0, 0, productDiscounts);
-            if (!direct.promoApplied) return item;
+            const defDisc = getDefaultCategorySalesDiscount(item.category, stockStatus);
+            const resolved = resolveSalesProductDiscount(item.price, item.sku, stockStatus, defDisc.d1, defDisc.d2, productDiscounts);
+            if (!resolved.promoApplied) return item;
             return {
                 ...item,
-                salesDiscount1: direct.d1,
-                salesDiscount2: direct.d2,
-                isManualDiscount: true,
+                salesDiscount1: resolved.d1,
+                salesDiscount2: resolved.d2,
+                isManualDiscount: false,
             };
         }));
     };

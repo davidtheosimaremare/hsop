@@ -442,3 +442,44 @@ export async function deleteProductDiscountRule(id: string): Promise<{ success: 
         return { success: false, error: error.message || "Gagal menghapus diskon produk." };
     }
 }
+
+/**
+ * Ubah seluruh aturan diskon produk yang masih bermode OVERRIDE menjadi mode STACK
+ * (Gabung: Harga Promo / Potongan + Diskon Default LP/CP atau Diskon Customer)
+ */
+export async function convertAllProductDiscountsToStack(): Promise<{
+    success: boolean;
+    updatedCount?: number;
+    error?: string;
+}> {
+    const perm = await assertManageDiscountPermission();
+    if (!perm.ok) return { success: false, error: perm.error };
+
+    try {
+        const raw = await getSiteSetting(SETTING_KEY_PRODUCT_DISCOUNTS);
+        const currentRules: ProductDiscountRule[] = Array.isArray(raw) ? ((raw as unknown) as ProductDiscountRule[]) : [];
+        const nowIso = new Date().toISOString();
+        let updatedCount = 0;
+
+        const updatedRules = currentRules.map((r) => {
+            if (r.applyMode !== "STACK") {
+                updatedCount++;
+                return { ...r, applyMode: "STACK" as ProductDiscountApplyMode, updatedAt: nowIso };
+            }
+            return r;
+        });
+
+        if (updatedCount === 0) {
+            return { success: true, updatedCount: 0 };
+        }
+
+        const res = await updateSiteSetting(SETTING_KEY_PRODUCT_DISCOUNTS, updatedRules);
+        if (!res.success) return { success: false, error: res.error };
+
+        revalidateDiscountPaths();
+        return { success: true, updatedCount };
+    } catch (error: any) {
+        console.error("Failed to convert product discounts to STACK:", error);
+        return { success: false, error: error.message || "Gagal memperbarui mode diskon produk." };
+    }
+}

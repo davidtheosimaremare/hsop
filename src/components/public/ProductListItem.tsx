@@ -7,7 +7,7 @@ import Image from "next/image";
 import { useCart } from "@/lib/useCart";
 import { getProductSlug } from "@/lib/utils";
 import { usePricing } from "@/lib/PricingContext";
-import PromoBadge from "@/components/public/PromoBadge";
+import PromoBadge, { VipBadge } from "@/components/public/PromoBadge";
 
 interface Product {
     id: number;
@@ -30,6 +30,10 @@ export default function ProductListItem({ product }: ProductListItemProps) {
 
     // Provide product.category and product.brand if they exist, else null
     const priceInfo = getPriceInfo(product.price, (product as any).category || null, product.availableToSell, product.brand, true, product.sku, product.name);
+    const activePromoRule = priceInfo.productDiscountRule || (priceInfo.hasDiscount ? priceInfo.matchedProductDiscountRule : null);
+    const hasPromoTag = !priceInfo.isHidden && (priceInfo.isProductDiscount || (!!priceInfo.matchedProductDiscountRule && priceInfo.hasDiscount));
+    const hasVipTag = !priceInfo.isHidden && priceInfo.isCustomerDiscount && priceInfo.hasDiscount;
+    const showStrikePrice = !priceInfo.isHidden && priceInfo.hasDiscount && priceInfo.originalPriceWithPPN > priceInfo.discountedPriceWithPPN;
 
     const formatPrice = (price: number) => {
         return new Intl.NumberFormat("id-ID").format(price);
@@ -59,7 +63,7 @@ export default function ProductListItem({ product }: ProductListItemProps) {
     };
 
     return (
-        <div className={`group bg-white rounded-xl border ${!priceInfo.isHidden && priceInfo.isProductDiscount ? 'border-red-200/90' : 'border-gray-200'} overflow-hidden hover:shadow-md transition-shadow`}>
+        <div className={`group bg-white rounded-xl border ${hasPromoTag ? 'border-red-200/90' : hasVipTag ? 'border-amber-200/90' : 'border-gray-200'} overflow-hidden hover:shadow-md transition-shadow`}>
             <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4 p-3">
                 <div className="flex items-center gap-3 sm:gap-4 flex-1 min-w-0">
                     {/* Product Image */}
@@ -101,10 +105,18 @@ export default function ProductListItem({ product }: ProductListItemProps) {
                                     Indent
                                 </span>
                             )}
-                            {!priceInfo.isHidden && priceInfo.isProductDiscount && (
+                            {hasPromoTag && (
                                 <PromoBadge
-                                    label={priceInfo.productDiscountLabel}
+                                    label={priceInfo.productDiscountLabel || activePromoRule?.badgeLabel}
                                     savingsPercent={priceInfo.savingsPercent}
+                                    size="xs"
+                                />
+                            )}
+                            {hasVipTag && (
+                                <VipBadge
+                                    label={hasPromoTag ? "Harga VIP" : "Diskon VIP"}
+                                    savingsPercent={priceInfo.savingsPercent}
+                                    showPercent={!hasPromoTag}
                                     size="xs"
                                 />
                             )}
@@ -133,7 +145,7 @@ export default function ProductListItem({ product }: ProductListItemProps) {
                             <div className="flex flex-col text-right ml-auto">
                                 {priceInfo.hasDiscount ? (
                                     <>
-                                        {(priceInfo.isCustomerDiscount || priceInfo.isProductDiscount) && priceInfo.originalPriceWithPPN > priceInfo.discountedPriceWithPPN && (
+                                        {showStrikePrice && (
                                             <div className="flex items-center justify-end gap-1.5">
                                                 {priceInfo.savingsPercent && priceInfo.savingsPercent > 0 ? (
                                                     <span className="text-[9px] font-extrabold px-1 py-0.5 rounded bg-red-50 text-red-600 leading-none">

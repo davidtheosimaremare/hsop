@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Zap, Flame, Sparkles, Tag } from "lucide-react";
+import { Zap, Flame, Sparkles, Tag, Crown } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export type PromoTagVariant = "flash-sale" | "clearance" | "special" | "promo";
@@ -133,6 +133,54 @@ export default function PromoBadge({
             <span>{displayLabel}</span>
             {showPercent && pct > 0 && (
                 <span className="bg-black/20 px-1 py-0.5 rounded text-[0.9em] font-black">
+                    -{pct}%
+                </span>
+            )}
+        </span>
+    );
+}
+
+interface VipBadgeProps {
+    label?: string;
+    savingsPercent?: number | null;
+    size?: "xs" | "sm" | "md";
+    showPercent?: boolean;
+    className?: string;
+}
+
+export function VipBadge({
+    label = "Diskon VIP",
+    savingsPercent,
+    size = "sm",
+    showPercent = true,
+    className,
+}: VipBadgeProps) {
+    const pct = savingsPercent && savingsPercent > 0 ? Math.round(savingsPercent) : 0;
+
+    const sizeStyles = {
+        xs: "px-1.5 py-0.5 text-[9px] gap-1 rounded-md",
+        sm: "px-2 py-0.5 text-[10px] gap-1 rounded-lg",
+        md: "px-2.5 py-1 text-[11px] gap-1.5 rounded-lg",
+    }[size];
+
+    const iconSizes = {
+        xs: "w-2.5 h-2.5",
+        sm: "w-3 h-3",
+        md: "w-3.5 h-3.5",
+    }[size];
+
+    return (
+        <span
+            className={cn(
+                "inline-flex items-center font-extrabold uppercase tracking-wide leading-none select-none whitespace-nowrap bg-gradient-to-r from-amber-500 via-yellow-500 to-amber-600 text-slate-950 shadow-sm shadow-amber-500/25",
+                sizeStyles,
+                className
+            )}
+        >
+            <Crown className={cn(iconSizes, "shrink-0 text-amber-950")} />
+            <span>{label}</span>
+            {showPercent && pct > 0 && (
+                <span className="bg-slate-950/15 px-1 py-0.5 rounded text-[0.9em] font-black">
                     -{pct}%
                 </span>
             )}

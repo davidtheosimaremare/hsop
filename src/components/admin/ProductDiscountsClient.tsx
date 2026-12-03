@@ -28,17 +28,22 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import type { DiscountRule } from "@prisma/client";
 import {
     type ProductDiscountRule,
     type ProductDiscountType,
     type ProductDiscountStockCondition,
     type ProductDiscountApplyMode,
     type ProductDiscountStatus,
+    type CategoryMapping,
+    type HidePriceRules,
     getProductDiscountStatus,
     getJakartaDateString,
     parseStringDiscount,
     computeCombinedDiscountPercent,
     applyProductDiscountToPrice,
+    calculatePriceInfo,
+    matchesProductDiscountStock,
 } from "@/lib/pricing";
 import {
     type ProductDiscountWithProduct,
@@ -48,10 +53,14 @@ import {
     saveProductDiscountRules,
     toggleProductDiscountRule,
     deleteProductDiscountRule,
+    convertAllProductDiscountsToStack,
 } from "@/app/actions/product-discounts";
 
 interface ProductDiscountsClientProps {
     initialItems: ProductDiscountWithProduct[];
+    categoryMappings?: CategoryMapping[];
+    discountRules?: DiscountRule[];
+    hidePriceRules?: HidePriceRules | null;
 }
 
 const QUICK_BADGE_LABELS = ["Promo", "Flash Sale", "Cuci Gudang", "Special Price", "Clearance"];
@@ -89,12 +98,12 @@ function getStockConditionMeta(cond: ProductDiscountStockCondition) {
 
 function getApplyModeMeta(mode: ProductDiscountApplyMode) {
     switch (mode) {
-        case "BEST_PRICE":
-            return { label: "Harga Termurah", desc: "Pilih harga terendah antara promo SKU & diskon customer/default" };
         case "STACK":
-            return { label: "Tambahan (Stack)", desc: "Ditambahkan bertingkat di atas diskon customer/default" };
+            return { label: "Gabung (+ Default/Customer)", desc: "Rekomendasi: potongan/harga promo tetap kena diskon default LP/CP atau diskon VIP customer" };
+        case "BEST_PRICE":
+            return { label: "Gabung (+ Default/Customer)", desc: "Potongan/harga promo digabung dengan diskon default LP/CP atau diskon VIP customer" };
         default:
-            return { label: "Ganti Diskon Lain", desc: "Menjadi diskon utama produk ini (mengganti diskon kategori/customer)" };
+            return { label: "Harga Nett Final (Override)", desc: "Harga promo langsung jadi harga final tanpa tambahan diskon default/customer" };
     }
 }
 
@@ -127,7 +136,12 @@ function getStatusBadge(status: ProductDiscountStatus) {
     }
 }
 
-export default function ProductDiscountsClient({ initialItems }: ProductDiscountsClientProps) {
+export default function ProductDiscountsClient({
+    initialItems,
+    categoryMappings = [],
+    discountRules = [],
+    hidePriceRules = null,
+}: ProductDiscountsClientProps) {
     const [items, setItems] = useState<ProductDiscountWithProduct[]>(initialItems);
     const [isRefreshing, setIsRefreshing] = useState(false);
 
@@ -157,7 +171,8 @@ export default function ProductDiscountsClient({ initialItems }: ProductDiscount
     const [nominalInput, setNominalInput] = useState("");
     const [priceIncludesPPN, setPriceIncludesPPN] = useState<boolean>(false);
     const [stockCondition, setStockCondition] = useState<ProductDiscountStockCondition>("READY_ONLY");
-    const [applyMode, setApplyMode] = useState<ProductDiscountApplyMode>("OVERRIDE");
+    const [applyMode, setApplyMode] = useState<ProductDiscountApplyMode>("STACK");
+    const [isConvertingMode, setIsConvertingMode] = useState(false);
     const [badgeLabel, setBadgeLabel] = useState("Promo");
     const [startDate, setStartDate] = useState("");
     const [endDate, setEndDate] = useState("");
@@ -314,7 +329,7 @@ export default function ProductDiscountsClient({ initialItems }: ProductDiscount
         setNominalInput("");
         setPriceIncludesPPN(false);
         setStockCondition("READY_ONLY");
-        setApplyMode("OVERRIDE");
+        setApplyMode("STACK");
         setBadgeLabel("Promo");
         setStartDate("");
         setEndDate("");
@@ -359,7 +374,7 @@ export default function ProductDiscountsClient({ initialItems }: ProductDiscount
         }
         setPriceIncludesPPN(!!rule.priceIncludesPPN);
         setStockCondition(rule.stockCondition);
-        setApplyMode(rule.applyMode || "OVERRIDE");
+        setApplyMode(rule.applyMode || "STACK");
         setBadgeLabel(rule.badgeLabel || "");
         setStartDate(rule.startDate || "");
         setEndDate(rule.endDate || "");
@@ -475,27 +490,73 @@ export default function ProductDiscountsClient({ initialItems }: ProductDiscount
 
         const normalDpp = sample.price;
         const normalShop = toShopPrice(normalDpp);
+        const readyPriceInfo = calculatePriceInfo(
+            normalDpp,
+            sample.category || null,
+            null,
+            categoryMappings,
+            100,
+            discountRules,
+            sample.brand || null,
+            hidePriceRules,
+            true,
+            sample.sku,
+            sample.name,
+            null,
+            [previewRule]
+        );
+        const indentPriceInfo = calculatePriceInfo(
+            normalDpp,
+            sample.category || null,
+            null,
+            categoryMappings,
+            0,
+            discountRules,
+            sample.brand || null,
+            hidePriceRules,
+            true,
+            sample.sku,
+            sample.name,
+            null,
+            [previewRule]
+        );
         const promo = applyProductDiscountToPrice(normalDpp, previewRule, 1.11);
 
         const readyApplies = stockCondition === "READY_ONLY" || stockCondition === "ALL";
         const indentApplies = stockCondition === "INDENT_ONLY" || stockCondition === "ALL";
         const savingsPct =
-            normalShop > 0 && promo.discountedWithPPN < normalShop
+            normalShop > 0 && readyPriceInfo.discountedPriceWithPPN < normalShop
+                ? Math.round(((normalShop - readyPriceInfo.discountedPriceWithPPN) / normalShop) * 100)
+                : normalShop > 0 && promo.discountedWithPPN < normalShop
                 ? Math.round(((normalShop - promo.discountedWithPPN) / normalShop) * 100)
                 : 0;
+        const defaultReadyShop = readyPriceInfo.prePromoPriceWithPPN ?? normalShop;
+        const defaultBeatsPromo =
+            readyApplies &&
+            numericVal > 0 &&
+            !readyPriceInfo.isProductDiscount &&
+            defaultReadyShop < normalShop;
 
         return {
             sample,
             normalDpp,
             normalShop,
-            promoDpp: promo.discountedBase,
-            promoShop: promo.discountedWithPPN,
+            defaultReadyShop,
+            defaultRuleName: readyPriceInfo.ruleName,
+            defaultBeatsPromo,
+            promoDpp: readyApplies ? readyPriceInfo.discountedPrice : promo.discountedBase,
+            promoShop: readyApplies ? readyPriceInfo.discountedPriceWithPPN : promo.discountedWithPPN,
+            indentPromoDpp: indentApplies ? indentPriceInfo.discountedPrice : promo.discountedBase,
+            indentPromoShop: indentApplies ? indentPriceInfo.discountedPriceWithPPN : promo.discountedWithPPN,
             readyApplies,
             indentApplies,
             savingsPct,
-            hasValidDiscount: promo.discountedWithPPN < normalShop,
+            hasValidDiscount:
+                (readyApplies && readyPriceInfo.discountedPriceWithPPN < normalShop) ||
+                (indentApplies && indentPriceInfo.discountedPriceWithPPN < normalShop) ||
+                promo.discountedWithPPN < normalShop,
         };
-    }, [selectedProducts, discountType, percentageInput, nominalInput, priceIncludesPPN, stockCondition, applyMode, badgeLabel, startDate, endDate]);
+    }, [selectedProducts, discountType, percentageInput, nominalInput, priceIncludesPPN, stockCondition, applyMode, badgeLabel, startDate, endDate, categoryMappings, discountRules, hidePriceRules]);
 
     // Submit handler
     const handleSubmit = async (e: React.FormEvent) => {
@@ -579,6 +640,25 @@ export default function ProductDiscountsClient({ initialItems }: ProductDiscount
         }
     };
 
+    const overrideRuleCount = useMemo(
+        () => items.filter((it) => it.rule.applyMode === "OVERRIDE").length,
+        [items]
+    );
+
+    const handleConvertAllToStack = async () => {
+        setIsConvertingMode(true);
+        const res = await convertAllProductDiscountsToStack();
+        setIsConvertingMode(false);
+        if (res.success) {
+            toast.success(
+                `Berhasil mengubah ${res.updatedCount || 0} aturan ke mode Gabung (+ Diskon Default / Customer).`
+            );
+            await refreshList();
+        } else {
+            toast.error(res.error || "Gagal memperbarui mode diskon.");
+        }
+    };
+
     return (
         <div className="space-y-6">
             {/* Native <dialog> modal scroll-chaining containment */}
@@ -632,6 +712,29 @@ export default function ProductDiscountsClient({ initialItems }: ProductDiscount
                     </Button>
                 </div>
             </div>
+
+            {overrideRuleCount > 0 && (
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-amber-50 border border-amber-200 rounded-2xl px-4 py-3 text-xs text-amber-900">
+                    <div className="flex items-start gap-2">
+                        <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                        <span>
+                            Ada <strong>{overrideRuleCount} aturan diskon</strong> yang masih memakai mode <strong>Harga Nett Final (Override)</strong> sehingga tidak digabung dengan diskon default LP/CP atau diskon customer. Klik tombol di samping jika ingin menggabungkan semuanya dengan diskon default / customer.
+                        </span>
+                    </div>
+                    <Button
+                        type="button"
+                        size="sm"
+                        disabled={isConvertingMode}
+                        onClick={handleConvertAllToStack}
+                        className="h-8 px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs shrink-0"
+                    >
+                        {isConvertingMode ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" />
+                        ) : null}
+                        Gabungkan Semua (+ Default/Customer)
+                    </Button>
+                </div>
+            )}
 
             {/* ── Summary KPI Cards ── */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -833,13 +936,49 @@ export default function ProductDiscountsClient({ initialItems }: ProductDiscount
 
                                         const normalDpp = product?.price || 0;
                                         const normalShop = toShopPrice(normalDpp);
-                                        const calc = normalDpp > 0 ? applyProductDiscountToPrice(normalDpp, rule, 1.11) : null;
-                                        const savingsPct =
-                                            calc && normalShop > 0 && calc.discountedWithPPN < normalShop
-                                                ? Math.round(((normalShop - calc.discountedWithPPN) / normalShop) * 100)
-                                                : 0;
                                         const stockVal = product?.availableToSell ?? 0;
+                                        const livePriceInfo = product && normalDpp > 0
+                                            ? calculatePriceInfo(
+                                                  normalDpp,
+                                                  product.category || null,
+                                                  null,
+                                                  categoryMappings,
+                                                  stockVal,
+                                                  discountRules,
+                                                  product.brand || null,
+                                                  hidePriceRules,
+                                                  true,
+                                                  product.sku,
+                                                  product.name,
+                                                  null,
+                                                  [rule]
+                                              )
+                                            : null;
+                                        const calc = normalDpp > 0 ? applyProductDiscountToPrice(normalDpp, rule, 1.11) : null;
+                                        const effectiveShopPrice = livePriceInfo ? livePriceInfo.discountedPriceWithPPN : (calc?.discountedWithPPN || normalShop);
+                                        const effectiveDppPrice = livePriceInfo ? livePriceInfo.discountedPrice : (calc?.discountedBase || normalDpp);
+                                        const savingsPct =
+                                            normalShop > 0 && effectiveShopPrice < normalShop
+                                                ? Math.round(((normalShop - effectiveShopPrice) / normalShop) * 100)
+                                                : 0;
                                         const readyWarning = rule.stockCondition === "READY_ONLY" && stockVal <= 0 && status === "ACTIVE";
+                                        const indentOnlyWarning = rule.stockCondition === "INDENT_ONLY" && stockVal > 0 && status === "ACTIVE";
+                                        const isHiddenProduct = product ? !product.isVisible : true;
+                                        const isHiddenPrice = !!livePriceInfo?.isHidden;
+                                        const stockMatchesNow = product ? matchesProductDiscountStock(rule, stockVal) : false;
+                                        const isDefaultCheaper =
+                                            status === "ACTIVE" &&
+                                            stockMatchesNow &&
+                                            !!livePriceInfo &&
+                                            !livePriceInfo.isProductDiscount &&
+                                            (livePriceInfo.prePromoPriceWithPPN ?? normalShop) < normalShop;
+                                        const isLiveOnHomepage =
+                                            status === "ACTIVE" &&
+                                            !!product &&
+                                            !isHiddenProduct &&
+                                            !isHiddenPrice &&
+                                            stockMatchesNow &&
+                                            !!livePriceInfo?.hasDiscount;
 
                                         return (
                                             <tr key={rule.id} className="hover:bg-slate-50/70 transition-colors">
@@ -944,11 +1083,20 @@ export default function ProductDiscountsClient({ initialItems }: ProductDiscount
                                                                 )}
                                                             </div>
                                                             <span className="text-sm font-black text-slate-900">
-                                                                Rp {formatRp(calc.discountedWithPPN)}
+                                                                Rp {formatRp(effectiveShopPrice)}
                                                             </span>
                                                             <span className="text-[10px] text-slate-400">
-                                                                DPP: Rp {formatRp(normalDpp)} → Rp {formatRp(calc.discountedBase)}
+                                                                DPP: Rp {formatRp(normalDpp)} → Rp {formatRp(effectiveDppPrice)}
                                                             </span>
+                                                            {isDefaultCheaper && livePriceInfo && (
+                                                                <span
+                                                                    className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded w-fit mt-0.5"
+                                                                    title={`Diskon default kategori (${livePriceInfo.ruleName}) menghasilkan Rp ${formatRp(livePriceInfo.prePromoPriceWithPPN || effectiveShopPrice)}, lebih rendah dari nilai promo (Rp ${formatRp(calc.discountedWithPPN)}). Gunakan mode Tambahan (Stack) atau harga promo lebih kecil jika ingin potongan ekstra.`}
+                                                                >
+                                                                    <AlertTriangle className="w-3 h-3 shrink-0" />
+                                                                    Default {livePriceInfo.ruleName} lebih murah
+                                                                </span>
+                                                            )}
                                                         </div>
                                                     ) : (
                                                         <span className="text-xs text-slate-400 italic">Harga tidak tersedia</span>
@@ -962,6 +1110,29 @@ export default function ProductDiscountsClient({ initialItems }: ProductDiscount
                                                             <StatusIcon className="w-3 h-3" />
                                                             {statusMeta.label}
                                                         </span>
+                                                        {status === "ACTIVE" && (
+                                                            isLiveOnHomepage ? (
+                                                                <span className="inline-flex items-center gap-1 w-fit text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                                                    ✓ Tayang di Beranda &amp; Shop
+                                                                </span>
+                                                            ) : isHiddenProduct ? (
+                                                                <span className="inline-flex items-center gap-1 w-fit text-[10px] font-bold px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200">
+                                                                    Tidak tayang: Produk disembunyikan
+                                                                </span>
+                                                            ) : isHiddenPrice ? (
+                                                                <span className="inline-flex items-center gap-1 w-fit text-[10px] font-bold px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200">
+                                                                    Tidak tayang: Harga disembunyikan
+                                                                </span>
+                                                            ) : readyWarning ? (
+                                                                <span className="inline-flex items-center gap-1 w-fit text-[10px] font-bold px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200">
+                                                                    Tidak tayang: Stok 0 (Ready Saja)
+                                                                </span>
+                                                            ) : indentOnlyWarning ? (
+                                                                <span className="inline-flex items-center gap-1 w-fit text-[10px] font-bold px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200">
+                                                                    Tidak tayang: Stok Ready (Indent Saja)
+                                                                </span>
+                                                            ) : null
+                                                        )}
                                                         <span className="text-[11px] text-slate-500 tabular-nums">
                                                             {rule.startDate || rule.endDate
                                                                 ? `${rule.startDate || "Sekarang"} s/d ${rule.endDate || "Seterusnya"}`
@@ -1552,25 +1723,23 @@ export default function ProductDiscountsClient({ initialItems }: ProductDiscount
                             <legend className="text-xs font-bold text-slate-800">
                                 Interaksi dengan Diskon Customer / Diskon Default
                             </legend>
-                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                                 {[
                                     {
-                                        value: "OVERRIDE" as ProductDiscountApplyMode,
-                                        title: "Ganti Diskon Lain",
-                                        desc: "Rekomendasi: diskon SKU ini langsung jadi diskon utama.",
-                                    },
-                                    {
-                                        value: "BEST_PRICE" as ProductDiscountApplyMode,
-                                        title: "Pilih Harga Termurah",
-                                        desc: "Otomatis pakai yang lebih murah (aman untuk customer VIP).",
-                                    },
-                                    {
                                         value: "STACK" as ProductDiscountApplyMode,
-                                        title: "Tambahan (Stack)",
-                                        desc: "Ditambahkan bertingkat di atas diskon customer/default.",
+                                        title: "Gabung + Diskon Default / Customer",
+                                        desc: "Rekomendasi: potongan/harga promo tetap terkena diskon default (LP 30+30%, CP 30+20%) atau diskon VIP customer.",
+                                    },
+                                    {
+                                        value: "OVERRIDE" as ProductDiscountApplyMode,
+                                        title: "Harga Nett Final (Tanpa Diskon Lain)",
+                                        desc: "Harga promo langsung menjadi harga akhir (tidak dikurangi diskon default atau diskon customer lagi).",
                                     },
                                 ].map((opt) => {
-                                    const checked = applyMode === opt.value;
+                                    const checked =
+                                        opt.value === "STACK"
+                                            ? applyMode === "STACK" || applyMode === "BEST_PRICE"
+                                            : applyMode === "OVERRIDE";
                                     return (
                                         <label
                                             key={opt.value}
@@ -1662,14 +1831,16 @@ export default function ProductDiscountsClient({ initialItems }: ProductDiscount
                                                     </span>
                                                     <ArrowRight className="w-3 h-3 text-slate-400" />
                                                     <span className="text-sm font-black text-red-600">
-                                                        Rp {formatRp(previewCalculation.promoShop)}
+                                                        Rp {formatRp(previewCalculation.indentPromoShop)}
                                                     </span>
                                                     <span className="text-[10px] font-extrabold bg-rose-100 text-rose-700 px-1.5 py-0.2 rounded">
-                                                        -{previewCalculation.savingsPct}%
+                                                        -{previewCalculation.normalShop > 0 && previewCalculation.indentPromoShop < previewCalculation.normalShop
+                                                            ? Math.round(((previewCalculation.normalShop - previewCalculation.indentPromoShop) / previewCalculation.normalShop) * 100)
+                                                            : previewCalculation.savingsPct}%
                                                     </span>
                                                 </div>
                                                 <p className="text-[10px] text-slate-400">
-                                                    DPP Accurate: Rp {formatRp(previewCalculation.normalDpp)} → Rp {formatRp(previewCalculation.promoDpp)}
+                                                    DPP Accurate: Rp {formatRp(previewCalculation.normalDpp)} → Rp {formatRp(previewCalculation.indentPromoDpp)}
                                                 </p>
                                             </>
                                         ) : (
@@ -1684,6 +1855,15 @@ export default function ProductDiscountsClient({ initialItems }: ProductDiscount
                                         )}
                                     </div>
                                 </div>
+
+                                {previewCalculation.defaultBeatsPromo && (
+                                    <p className="text-[11px] font-medium text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 flex items-start gap-1.5">
+                                        <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+                                        <span>
+                                            Perhatian: Produk ini sudah memiliki diskon default kategori (<strong>{previewCalculation.defaultRuleName}</strong> → Rp {formatRp(previewCalculation.defaultReadyShop)}). Karena nilai promo lebih tinggi dari harga default, pilih mode <strong>Tambahan (Stack)</strong> atau masukkan harga promo di bawah Rp {formatRp(previewCalculation.defaultReadyShop)} agar ada potongan ekstra.
+                                        </span>
+                                    </p>
+                                )}
 
                                 {stockCondition === "READY_ONLY" && previewCalculation.sample.availableToSell <= 0 && (
                                     <p className="text-[11px] font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 flex items-center gap-1.5">
