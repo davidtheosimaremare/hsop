@@ -484,21 +484,6 @@ export default function ProductDetailClient({ product, relatedProducts, whatsapp
                             <Check className="w-3.5 h-3.5" />
                             Termasuk PPN 11%
                         </span>
-                        {hasActivePromoTag && activePriceInfo.productDiscountStockCondition === "READY_ONLY" && (
-                            <span className="text-[11px] px-3 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 font-bold tracking-wide flex items-center gap-1.5 shadow-2xs select-none">
-                                Promo Khusus Ready Stock
-                            </span>
-                        )}
-                        {hasActivePromoTag && activePriceInfo.productDiscountStockCondition === "INDENT_ONLY" && (
-                            <span className="text-[11px] px-3 py-1 rounded-lg bg-sky-50 text-sky-800 border border-sky-200 font-bold tracking-wide flex items-center gap-1.5 shadow-2xs select-none">
-                                Promo Khusus Indent
-                            </span>
-                        )}
-                        {hasActivePromoTag && activePriceInfo.productDiscountStockCondition === "ALL" && (
-                            <span className="text-[11px] px-3 py-1 rounded-lg bg-violet-50 text-violet-800 border border-violet-200 font-bold tracking-wide flex items-center gap-1.5 shadow-2xs select-none">
-                                Promo Ready &amp; Indent
-                            </span>
-                        )}
                     </div>
 
                     {/* Premium Maron-firm Outline PDF Datasheet CTA to stand out as a document and have distinct look */}

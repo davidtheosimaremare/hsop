@@ -46,6 +46,8 @@ export type ProductDiscountStatus = "ACTIVE" | "SCHEDULED" | "EXPIRED" | "INACTI
 export interface PriceInfo {
     originalPrice: number;
     originalPriceWithPPN: number;
+    listPrice?: number;
+    listPriceWithPPN?: number;
     discountedPrice: number;
     discountedPriceWithPPN: number;
     hasDiscount: boolean;
@@ -590,10 +592,36 @@ export function calculatePriceInfo(
 
     // Gunakan harga asli langsung dari Accurate (termasuk SPA), tanpa tambahan markup 4.545%
     const basePrice = productPrice;
-    const originalPriceWithPPN = toPriceWithPPN(basePrice, PPN);
+    const listPriceWithPPN = toPriceWithPPN(basePrice, PPN);
     const isMarkedUp = false;
     const markupPercent = 0;
     const isExempt = false;
+
+    // Hitung diskon default kategori (misal LP 30+30%, CP 30+20%) untuk menentukan Harga Utama tayang di shop
+    let defaultCategoryDiscounts: number[] = [];
+    let defaultRuleName: string | null = null;
+    if (productCategory) {
+        const defaultMapping = categoryMappings.find(
+            (m) => m.categoryName.trim().toLowerCase() === productCategory.trim().toLowerCase()
+        );
+        if (defaultMapping) {
+            const rule = discountRules.find((r) => r.categoryGroup === defaultMapping.discountType);
+            if (rule) {
+                const isReady = availableToSell > 0;
+                const parsed = parseStringDiscount(isReady ? rule.stockDiscount : rule.indentDiscount);
+                if (parsed.length > 0) {
+                    defaultCategoryDiscounts = parsed;
+                    defaultRuleName = `${rule.categoryGroup} (${isReady ? "Stock" : "Indent"})`;
+                }
+            }
+        }
+    }
+
+    let defaultPrice = basePrice;
+    for (const d of defaultCategoryDiscounts) {
+        defaultPrice = defaultPrice * (1 - d / 100);
+    }
+    const defaultPriceWithPPN = toPriceWithPPN(defaultPrice, PPN);
 
     // 1. Logic Customer Discount (Priority 1)
     if (customer) {
@@ -629,30 +657,9 @@ export function calculatePriceInfo(
     }
 
     // 2. Logic Default Discount (Priority 2 - Only if no customer discount applied)
-    if (discounts.length === 0 && productCategory) {
-        const mapping = categoryMappings.find(
-            (m) => m.categoryName.trim().toLowerCase() === productCategory.trim().toLowerCase()
-        );
-
-        if (mapping) {
-            const rule = discountRules.find(r => r.categoryGroup === mapping.discountType);
-
-            if (rule) {
-                let ruleDiscounts: number[] = [];
-                const isReady = availableToSell > 0;
-
-                if (isReady) {
-                    ruleDiscounts = parseStringDiscount(rule.stockDiscount);
-                } else {
-                    ruleDiscounts = parseStringDiscount(rule.indentDiscount);
-                }
-
-                if (ruleDiscounts.length > 0) {
-                    discounts = ruleDiscounts;
-                    ruleName = `${rule.categoryGroup} (${isReady ? 'Stock' : 'Indent'})`;
-                }
-            }
-        }
+    if (discounts.length === 0 && defaultCategoryDiscounts.length > 0) {
+        discounts = [...defaultCategoryDiscounts];
+        ruleName = defaultRuleName;
     }
 
     let finalPrice = basePrice;
@@ -660,6 +667,7 @@ export function calculatePriceInfo(
         finalPrice = finalPrice * (1 - d / 100);
     }
     let finalPriceWithPPN = toPriceWithPPN(finalPrice, PPN);
+    const prePromoPrice = finalPrice;
     const prePromoPriceWithPPN = finalPriceWithPPN;
     let isCustomerDiscount = !!(ruleName && ruleName.toLowerCase().includes("customer"));
     let discountStr: string | undefined = discounts.length > 0 ? discounts.join("+") : undefined;
@@ -676,7 +684,7 @@ export function calculatePriceInfo(
         if (applyMode === "OVERRIDE") {
             // Mode Harga Nett Final: mengganti diskon kategori/customer sepenuhnya (tidak ditambah LP/CP/Customer lagi)
             const promo = applyProductDiscountToPrice(basePrice, matchedSkuRule, PPN);
-            const isActuallyDiscounted = promo.discountedBase < basePrice || promo.discountedWithPPN < originalPriceWithPPN;
+            const isActuallyDiscounted = promo.discountedBase < basePrice || promo.discountedWithPPN < listPriceWithPPN;
 
             if (isActuallyDiscounted) {
                 finalPrice = promo.discountedBase;
@@ -695,7 +703,7 @@ export function calculatePriceInfo(
             // kemudian TETAP kenakan diskon default kategori (misal LP 30+30%, CP 30+20%) atau diskon customer (VIP)!
             const promoOnBase = applyProductDiscountToPrice(basePrice, matchedSkuRule, PPN);
             const isPromoDiscountingBase =
-                promoOnBase.discountedBase < basePrice || promoOnBase.discountedWithPPN < originalPriceWithPPN;
+                promoOnBase.discountedBase < basePrice || promoOnBase.discountedWithPPN < listPriceWithPPN;
 
             if (isPromoDiscountingBase) {
                 let combinedPrice = promoOnBase.discountedBase;
@@ -729,14 +737,41 @@ export function calculatePriceInfo(
         }
     }
 
-    const hasDiscount = (discounts.length > 0 || isProductDiscount) && (finalPrice < basePrice || finalPriceWithPPN < originalPriceWithPPN);
-    const savingsPercent = hasDiscount && originalPriceWithPPN > 0
-        ? Math.round(((originalPriceWithPPN - finalPriceWithPPN) / originalPriceWithPPN) * 100)
+    // Harga Utama di tampilan produk (storefront) sudah terkena diskon default kategori (misal LP 30+30% / CP 30+20%).
+    // Sehingga harga coret & persentase hemat pada Flash Sale atau Diskon VIP Customer dihitung dari Harga Utama normal toko,
+    // bukan dari List Price mentah (yang akan membuat persentase terlihat terlalu besar).
+    let displayOriginalPrice = defaultPrice;
+    let displayOriginalPriceWithPPN = defaultPriceWithPPN;
+    if (!isProductDiscount && finalPriceWithPPN > defaultPriceWithPPN) {
+        // Jika customer memiliki tier khusus yang harganya di atas harga default toko, samakan harga utama dengan harga customer
+        // agar tidak terjadi mismatch antara tampilan kartu dan keranjang serta tidak muncul harga coret palsu.
+        displayOriginalPrice = finalPrice;
+        displayOriginalPriceWithPPN = finalPriceWithPPN;
+    } else if (isProductDiscount && prePromoPriceWithPPN > defaultPriceWithPPN && finalPriceWithPPN < prePromoPriceWithPPN) {
+        // Jika customer non-VIP (harga normal di atas default toko) melihat produk promo, coret dari harga normal customer tsb.
+        displayOriginalPrice = prePromoPrice;
+        displayOriginalPriceWithPPN = prePromoPriceWithPPN;
+    } else if (isProductDiscount && finalPriceWithPPN >= defaultPriceWithPPN && finalPriceWithPPN < listPriceWithPPN) {
+        // Fallback khusus mode OVERRIDE bila harga final masih di atas harga default kategori namun di bawah list price
+        displayOriginalPrice = basePrice;
+        displayOriginalPriceWithPPN = listPriceWithPPN;
+    }
+
+    // Jika diskon customer tidak lebih murah dari harga utama toko, jangan tandai sebagai diskon VIP coret
+    if (isCustomerDiscount && !isProductDiscount && finalPriceWithPPN >= displayOriginalPriceWithPPN) {
+        isCustomerDiscount = false;
+    }
+
+    const hasDiscount = finalPriceWithPPN < displayOriginalPriceWithPPN;
+    const savingsPercent = hasDiscount && displayOriginalPriceWithPPN > 0
+        ? Math.round(((displayOriginalPriceWithPPN - finalPriceWithPPN) / displayOriginalPriceWithPPN) * 100)
         : 0;
 
     return {
-        originalPrice: basePrice,
-        originalPriceWithPPN,
+        originalPrice: displayOriginalPrice,
+        originalPriceWithPPN: displayOriginalPriceWithPPN,
+        listPrice: basePrice,
+        listPriceWithPPN,
         discountedPrice: finalPrice,
         discountedPriceWithPPN: finalPriceWithPPN,
         hasDiscount,

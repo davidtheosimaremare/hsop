@@ -373,10 +373,6 @@ export default function FlashSaleSection({
                                                         <span className="text-[9px] font-bold text-slate-400">
                                                             s/d {endLabel}
                                                         </span>
-                                                    ) : priceInfo.productDiscountStockCondition === "READY_ONLY" ? (
-                                                        <span className="text-[9px] font-bold text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded">
-                                                            Khusus Ready
-                                                        </span>
                                                     ) : null}
                                                 </div>
                                             </div>

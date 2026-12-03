@@ -586,7 +586,7 @@ export default function QuotationDetailPage() {
                 pricingData.discountRules
             );
 
-            if (priceInfo.hasDiscount) {
+            if (priceInfo.discounts.length > 0 || priceInfo.discountedPrice < product.price) {
                 finalPrice = priceInfo.discountedPrice;
                 discountStr = priceInfo.discountStr || "";
             }
@@ -686,7 +686,7 @@ export default function QuotationDetailPage() {
                 pricingData.discountRules
             );
 
-            if (priceInfo.hasDiscount) {
+            if (priceInfo.discounts.length > 0 || priceInfo.discountedPrice < product.price) {
                 finalPrice = priceInfo.discountedPrice;
                 discountStr = priceInfo.discountStr || "";
                 // Calculate effective percent if it's multiple discounts
@@ -1722,7 +1722,7 @@ export default function QuotationDetailPage() {
                                                                             pricingData.discountRules
                                                                         ) : null;
 
-                                                                        if (pInfo?.hasDiscount) {
+                                                                        if (pInfo && (pInfo.discounts.length > 0 || pInfo.discountedPrice < res.price)) {
                                                                             return (
                                                                                 <div className="mt-1 space-y-0.5">
                                                                                     <div className="flex items-center gap-1.5 opacity-60">
@@ -2045,7 +2045,7 @@ export default function QuotationDetailPage() {
                                                                                                                 res.availableToSell || 0,
                                                                                                                 pricingData.discountRules
                                                                                                             ) : null;
-                                                                                                            if (pInfo?.hasDiscount) {
+                                                                                                            if (pInfo && (pInfo.discounts.length > 0 || pInfo.discountedPrice < res.price)) {
                                                                                                                 return (
                                                                                                                     <div className="mt-1 space-y-0.5">
                                                                                                                         <div className="flex items-center gap-1.5 opacity-60">

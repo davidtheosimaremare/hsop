@@ -524,23 +524,33 @@ export default function ProductDiscountsClient({
 
         const readyApplies = stockCondition === "READY_ONLY" || stockCondition === "ALL";
         const indentApplies = stockCondition === "INDENT_ONLY" || stockCondition === "ALL";
-        const savingsPct =
-            normalShop > 0 && readyPriceInfo.discountedPriceWithPPN < normalShop
-                ? Math.round(((normalShop - readyPriceInfo.discountedPriceWithPPN) / normalShop) * 100)
-                : normalShop > 0 && promo.discountedWithPPN < normalShop
-                ? Math.round(((normalShop - promo.discountedWithPPN) / normalShop) * 100)
-                : 0;
-        const defaultReadyShop = readyPriceInfo.prePromoPriceWithPPN ?? normalShop;
+        const readyNormalShop = readyPriceInfo.originalPriceWithPPN;
+        const indentNormalShop = indentPriceInfo.originalPriceWithPPN;
+        const savingsPct = readyApplies
+            ? (readyPriceInfo.savingsPercent || 0)
+            : readyNormalShop > 0 && promo.discountedWithPPN < readyNormalShop
+            ? Math.round(((readyNormalShop - promo.discountedWithPPN) / readyNormalShop) * 100)
+            : 0;
+        const indentSavingsPct = indentApplies
+            ? (indentPriceInfo.savingsPercent || 0)
+            : indentNormalShop > 0 && promo.discountedWithPPN < indentNormalShop
+            ? Math.round(((indentNormalShop - promo.discountedWithPPN) / indentNormalShop) * 100)
+            : 0;
+        const defaultReadyShop = readyPriceInfo.prePromoPriceWithPPN ?? readyNormalShop;
         const defaultBeatsPromo =
             readyApplies &&
             numericVal > 0 &&
             !readyPriceInfo.isProductDiscount &&
             defaultReadyShop < normalShop;
+        const readyHasValidDiscount = readyApplies && readyPriceInfo.hasDiscount;
+        const indentHasValidDiscount = indentApplies && indentPriceInfo.hasDiscount;
 
         return {
             sample,
             normalDpp,
             normalShop,
+            readyNormalShop,
+            indentNormalShop,
             defaultReadyShop,
             defaultRuleName: readyPriceInfo.ruleName,
             defaultBeatsPromo,
@@ -550,10 +560,13 @@ export default function ProductDiscountsClient({
             indentPromoShop: indentApplies ? indentPriceInfo.discountedPriceWithPPN : promo.discountedWithPPN,
             readyApplies,
             indentApplies,
+            readyHasValidDiscount,
+            indentHasValidDiscount,
             savingsPct,
+            indentSavingsPct,
             hasValidDiscount:
-                (readyApplies && readyPriceInfo.discountedPriceWithPPN < normalShop) ||
-                (indentApplies && indentPriceInfo.discountedPriceWithPPN < normalShop) ||
+                readyHasValidDiscount ||
+                indentHasValidDiscount ||
                 promo.discountedWithPPN < normalShop,
         };
     }, [selectedProducts, discountType, percentageInput, nominalInput, priceIncludesPPN, stockCondition, applyMode, badgeLabel, startDate, endDate, categoryMappings, discountRules, hidePriceRules]);
@@ -955,12 +968,14 @@ export default function ProductDiscountsClient({
                                               )
                                             : null;
                                         const calc = normalDpp > 0 ? applyProductDiscountToPrice(normalDpp, rule, 1.11) : null;
+                                        const displayNormalShop = livePriceInfo ? livePriceInfo.originalPriceWithPPN : normalShop;
                                         const effectiveShopPrice = livePriceInfo ? livePriceInfo.discountedPriceWithPPN : (calc?.discountedWithPPN || normalShop);
                                         const effectiveDppPrice = livePriceInfo ? livePriceInfo.discountedPrice : (calc?.discountedBase || normalDpp);
-                                        const savingsPct =
-                                            normalShop > 0 && effectiveShopPrice < normalShop
-                                                ? Math.round(((normalShop - effectiveShopPrice) / normalShop) * 100)
-                                                : 0;
+                                        const savingsPct = livePriceInfo
+                                            ? (livePriceInfo.savingsPercent || 0)
+                                            : displayNormalShop > 0 && effectiveShopPrice < displayNormalShop
+                                            ? Math.round(((displayNormalShop - effectiveShopPrice) / displayNormalShop) * 100)
+                                            : 0;
                                         const readyWarning = rule.stockCondition === "READY_ONLY" && stockVal <= 0 && status === "ACTIVE";
                                         const indentOnlyWarning = rule.stockCondition === "INDENT_ONLY" && stockVal > 0 && status === "ACTIVE";
                                         const isHiddenProduct = product ? !product.isVisible : true;
@@ -1072,16 +1087,18 @@ export default function ProductDiscountsClient({
                                                 <td className="px-4 py-3.5 align-top">
                                                     {calc && normalDpp > 0 ? (
                                                         <div className="flex flex-col gap-0.5 tabular-nums">
-                                                            <div className="flex items-center gap-1.5">
-                                                                <span className="text-xs text-slate-400 line-through">
-                                                                    Rp {formatRp(normalShop)}
-                                                                </span>
-                                                                {savingsPct > 0 && (
-                                                                    <span className="text-[10px] font-extrabold bg-rose-100 text-rose-700 px-1.5 py-0.2 rounded">
-                                                                        -{savingsPct}%
+                                                            {displayNormalShop > effectiveShopPrice && (
+                                                                <div className="flex items-center gap-1.5">
+                                                                    <span className="text-xs text-slate-400 line-through">
+                                                                        Rp {formatRp(displayNormalShop)}
                                                                     </span>
-                                                                )}
-                                                            </div>
+                                                                    {savingsPct > 0 && (
+                                                                        <span className="text-[10px] font-extrabold bg-rose-100 text-rose-700 px-1.5 py-0.2 rounded">
+                                                                            -{savingsPct}%
+                                                                        </span>
+                                                                    )}
+                                                                </div>
+                                                            )}
                                                             <span className="text-sm font-black text-slate-900">
                                                                 Rp {formatRp(effectiveShopPrice)}
                                                             </span>
@@ -1210,7 +1227,28 @@ export default function ProductDiscountsClient({
                                 const CondIcon = condMeta.icon;
                                 const normalDpp = product?.price || 0;
                                 const normalShop = toShopPrice(normalDpp);
+                                const stockVal = product?.availableToSell ?? 0;
+                                const livePriceInfo = product && normalDpp > 0
+                                    ? calculatePriceInfo(
+                                          normalDpp,
+                                          product.category || null,
+                                          null,
+                                          categoryMappings,
+                                          stockVal,
+                                          discountRules,
+                                          product.brand || null,
+                                          hidePriceRules,
+                                          true,
+                                          product.sku,
+                                          product.name,
+                                          null,
+                                          [rule]
+                                      )
+                                    : null;
                                 const calc = normalDpp > 0 ? applyProductDiscountToPrice(normalDpp, rule, 1.11) : null;
+                                const displayNormalShop = livePriceInfo ? livePriceInfo.originalPriceWithPPN : normalShop;
+                                const effectiveShopPrice = livePriceInfo ? livePriceInfo.discountedPriceWithPPN : (calc?.discountedWithPPN || normalShop);
+                                const mobileSavingsPct = livePriceInfo ? (livePriceInfo.savingsPercent || 0) : 0;
 
                                 return (
                                     <div key={rule.id} className="p-4 space-y-3">
@@ -1256,11 +1294,20 @@ export default function ProductDiscountsClient({
                                             </div>
                                             {calc && normalDpp > 0 && (
                                                 <div className="text-right tabular-nums">
-                                                    <span className="text-[10px] text-slate-400 line-through block">
-                                                        Rp {formatRp(normalShop)}
-                                                    </span>
+                                                    {displayNormalShop > effectiveShopPrice && (
+                                                        <div className="flex items-center justify-end gap-1">
+                                                            <span className="text-[10px] text-slate-400 line-through">
+                                                                Rp {formatRp(displayNormalShop)}
+                                                            </span>
+                                                            {mobileSavingsPct > 0 && (
+                                                                <span className="text-[9px] font-extrabold bg-rose-100 text-rose-700 px-1 rounded">
+                                                                    -{mobileSavingsPct}%
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                    )}
                                                     <span className="font-black text-slate-900">
-                                                        Rp {formatRp(calc.discountedWithPPN)}
+                                                        Rp {formatRp(effectiveShopPrice)}
                                                     </span>
                                                 </div>
                                             )}
@@ -1788,19 +1835,21 @@ export default function ProductDiscountsClient({
                                         <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 block">
                                             Saat Kondisi Ready Stock
                                         </span>
-                                        {previewCalculation.readyApplies && previewCalculation.hasValidDiscount ? (
+                                        {previewCalculation.readyHasValidDiscount ? (
                                             <>
-                                                <div className="flex items-center gap-1.5">
+                                                <div className="flex items-center gap-1.5 flex-wrap">
                                                     <span className="text-slate-400 line-through">
-                                                        Rp {formatRp(previewCalculation.normalShop)}
+                                                        Rp {formatRp(previewCalculation.readyNormalShop)}
                                                     </span>
                                                     <ArrowRight className="w-3 h-3 text-slate-400" />
                                                     <span className="text-sm font-black text-red-600">
                                                         Rp {formatRp(previewCalculation.promoShop)}
                                                     </span>
-                                                    <span className="text-[10px] font-extrabold bg-rose-100 text-rose-700 px-1.5 py-0.2 rounded">
-                                                        -{previewCalculation.savingsPct}%
-                                                    </span>
+                                                    {previewCalculation.savingsPct > 0 && (
+                                                        <span className="text-[10px] font-extrabold bg-rose-100 text-rose-700 px-1.5 py-0.2 rounded">
+                                                            -{previewCalculation.savingsPct}%
+                                                        </span>
+                                                    )}
                                                 </div>
                                                 <p className="text-[10px] text-slate-400">
                                                     DPP Accurate: Rp {formatRp(previewCalculation.normalDpp)} → Rp {formatRp(previewCalculation.promoDpp)}
@@ -1809,10 +1858,10 @@ export default function ProductDiscountsClient({
                                         ) : (
                                             <div className="space-y-0.5">
                                                 <span className="text-sm font-bold text-slate-700">
-                                                    Rp {formatRp(previewCalculation.normalShop)}
+                                                    Rp {formatRp(previewCalculation.readyNormalShop)}
                                                 </span>
                                                 <p className="text-[10px] text-slate-400">
-                                                    {previewCalculation.readyApplies ? "Masukkan nilai diskon untuk melihat simulasi" : "Tidak kena promo (Harga Normal)"}
+                                                    {previewCalculation.readyApplies ? "Masukkan nilai diskon untuk melihat simulasi" : "Tidak kena promo (Harga Utama)"}
                                                 </p>
                                             </div>
                                         )}
@@ -1823,21 +1872,21 @@ export default function ProductDiscountsClient({
                                         <span className="text-[10px] font-bold uppercase tracking-wider text-sky-700 block">
                                             Saat Kondisi Indent (Stok 0)
                                         </span>
-                                        {previewCalculation.indentApplies && previewCalculation.hasValidDiscount ? (
+                                        {previewCalculation.indentHasValidDiscount ? (
                                             <>
-                                                <div className="flex items-center gap-1.5">
+                                                <div className="flex items-center gap-1.5 flex-wrap">
                                                     <span className="text-slate-400 line-through">
-                                                        Rp {formatRp(previewCalculation.normalShop)}
+                                                        Rp {formatRp(previewCalculation.indentNormalShop)}
                                                     </span>
                                                     <ArrowRight className="w-3 h-3 text-slate-400" />
                                                     <span className="text-sm font-black text-red-600">
                                                         Rp {formatRp(previewCalculation.indentPromoShop)}
                                                     </span>
-                                                    <span className="text-[10px] font-extrabold bg-rose-100 text-rose-700 px-1.5 py-0.2 rounded">
-                                                        -{previewCalculation.normalShop > 0 && previewCalculation.indentPromoShop < previewCalculation.normalShop
-                                                            ? Math.round(((previewCalculation.normalShop - previewCalculation.indentPromoShop) / previewCalculation.normalShop) * 100)
-                                                            : previewCalculation.savingsPct}%
-                                                    </span>
+                                                    {previewCalculation.indentSavingsPct > 0 && (
+                                                        <span className="text-[10px] font-extrabold bg-rose-100 text-rose-700 px-1.5 py-0.2 rounded">
+                                                            -{previewCalculation.indentSavingsPct}%
+                                                        </span>
+                                                    )}
                                                 </div>
                                                 <p className="text-[10px] text-slate-400">
                                                     DPP Accurate: Rp {formatRp(previewCalculation.normalDpp)} → Rp {formatRp(previewCalculation.indentPromoDpp)}
@@ -1846,10 +1895,10 @@ export default function ProductDiscountsClient({
                                         ) : (
                                             <div className="space-y-0.5">
                                                 <span className="text-sm font-bold text-slate-700">
-                                                    Rp {formatRp(previewCalculation.normalShop)}
+                                                    Rp {formatRp(previewCalculation.indentNormalShop)}
                                                 </span>
                                                 <p className="text-[10px] text-slate-400">
-                                                    {previewCalculation.indentApplies ? "Masukkan nilai diskon untuk melihat simulasi" : "Tidak kena promo (Harga Normal)"}
+                                                    {previewCalculation.indentApplies ? "Masukkan nilai diskon untuk melihat simulasi" : "Tidak kena promo (Harga Utama)"}
                                                 </p>
                                             </div>
                                         )}
