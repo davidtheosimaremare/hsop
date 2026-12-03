@@ -140,19 +140,19 @@ export default function BulkOrderClient() {
     const [mergeAll, setMergeAll] = useState(false);
 
     const [bulkDisc1, setBulkDisc1] = useState<number>(30);
-    const [bulkDisc2, setBulkDisc2] = useState<number>(37);
+    const [bulkDisc2, setBulkDisc2] = useState<number>(38);
 
     // New states for category-specific discounts
     const [discountTab, setDiscountTab] = useState<'all' | 'category'>('all');
     const [lpStockDisc1, setLpStockDisc1] = useState<number>(30);
-    const [lpStockDisc2, setLpStockDisc2] = useState<number>(37);
+    const [lpStockDisc2, setLpStockDisc2] = useState<number>(38);
     const [lpIndentDisc1, setLpIndentDisc1] = useState<number>(30);
-    const [lpIndentDisc2, setLpIndentDisc2] = useState<number>(37);
+    const [lpIndentDisc2, setLpIndentDisc2] = useState<number>(38);
 
     const [cpStockDisc1, setCpStockDisc1] = useState<number>(30);
-    const [cpStockDisc2, setCpStockDisc2] = useState<number>(37);
+    const [cpStockDisc2, setCpStockDisc2] = useState<number>(38);
     const [cpIndentDisc1, setCpIndentDisc1] = useState<number>(30);
-    const [cpIndentDisc2, setCpIndentDisc2] = useState<number>(37);
+    const [cpIndentDisc2, setCpIndentDisc2] = useState<number>(38);
 
     const getDefaultCategorySalesDiscount = (category: string | null | undefined, stockStatus: 'READY' | 'INDENT'): { d1: number; d2: number } => {
         if (isPlcOrVsd(category)) {
@@ -1791,7 +1791,7 @@ export default function BulkOrderClient() {
                                                 value={bulkDisc2 || ""}
                                                 onChange={(e) => setBulkDisc2(Number(e.target.value) || 0)}
                                                 className="h-8 border-0 rounded-none text-xs focus-visible:ring-0 text-center"
-                                                placeholder="37"
+                                                placeholder="38"
                                             />
                                             <span className="pr-2 text-[10px] text-gray-500">%</span>
                                         </div>
@@ -1839,7 +1839,7 @@ export default function BulkOrderClient() {
                                                             value={lpStockDisc2 || ""}
                                                             onChange={(e) => setLpStockDisc2(Number(e.target.value) || 0)}
                                                             className="h-7 border-0 rounded-none text-[11px] focus-visible:ring-0 text-center p-0 w-full"
-                                                            placeholder="37"
+                                                            placeholder="38"
                                                         />
                                                         <span className="pr-1 text-[9px] text-gray-400">%</span>
                                                     </div>
@@ -1871,7 +1871,7 @@ export default function BulkOrderClient() {
                                                             value={lpIndentDisc2 || ""}
                                                             onChange={(e) => setLpIndentDisc2(Number(e.target.value) || 0)}
                                                             className="h-7 border-0 rounded-none text-[11px] focus-visible:ring-0 text-center p-0 w-full"
-                                                            placeholder="37"
+                                                            placeholder="38"
                                                         />
                                                         <span className="pr-1 text-[9px] text-gray-400">%</span>
                                                     </div>
@@ -1913,7 +1913,7 @@ export default function BulkOrderClient() {
                                                             value={cpStockDisc2 || ""}
                                                             onChange={(e) => setCpStockDisc2(Number(e.target.value) || 0)}
                                                             className="h-7 border-0 rounded-none text-[11px] focus-visible:ring-0 text-center p-0 w-full"
-                                                            placeholder="37"
+                                                            placeholder="38"
                                                         />
                                                         <span className="pr-1 text-[9px] text-gray-400">%</span>
                                                     </div>
@@ -1945,7 +1945,7 @@ export default function BulkOrderClient() {
                                                             value={cpIndentDisc2 || ""}
                                                             onChange={(e) => setCpIndentDisc2(Number(e.target.value) || 0)}
                                                             className="h-7 border-0 rounded-none text-[11px] focus-visible:ring-0 text-center p-0 w-full"
-                                                            placeholder="37"
+                                                            placeholder="38"
                                                         />
                                                         <span className="pr-1 text-[9px] text-gray-400">%</span>
                                                     </div>
