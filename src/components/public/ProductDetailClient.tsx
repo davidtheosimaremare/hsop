@@ -409,13 +409,6 @@ export default function ProductDetailClient({ product, relatedProducts, whatsapp
                                     <p className="text-2xl md:text-3xl font-black text-red-600 tracking-tight">
                                         Rp {formatPrice(activePriceInfo.discountedPriceWithPPN)}
                                     </p>
-                                    {activePriceInfo.prePromoPriceWithPPN &&
-                                        activePriceInfo.prePromoPriceWithPPN < activePriceInfo.originalPriceWithPPN &&
-                                        activePriceInfo.discountedPriceWithPPN < activePriceInfo.prePromoPriceWithPPN && (
-                                        <p className="text-[11px] text-slate-500 font-semibold">
-                                            Sudah termasuk {hasActiveVipTag ? "diskon VIP customer" : "diskon kategori"} + promo (harga normal sebelumnya Rp {formatPrice(activePriceInfo.prePromoPriceWithPPN)})
-                                        </p>
-                                    )}
                                 </div>
                             </div>
                         ) : hasActiveVipTag ? (
